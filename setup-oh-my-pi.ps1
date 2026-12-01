@@ -14,7 +14,11 @@
          Sans verification complete, le script desactive les instances Oh My Pi existantes et s'arrete.
          Ne faites pas `npm update -g omp-t3` a l'aveugle : revenez avec -OmpT3Version 1.5.0.
       4. Lance `omp-t3 --check` avec le lanceur du meme prefixe npm que le paquet patche.
-      5. Ecrit le fournisseur dans settings.json de T3 Code (cle `config`, sinon T3 ignore
+      5. Installe le profil leger par defaut (eco.yml + slim-t3.ts dans %LOCALAPPDATA%\t3code-enhanced\oh-my-pi)
+         qui garde les outils essentiels (fichiers, terminal, recherche web gratuite, handoff, delegation,
+         visuels HTML, planification) et coupe le surplus qui gonfle la facture API (~-55 a -60 % de tokens
+         au Tour 1). Passez -Full pour garder tous les outils d'origine.
+      6. Ecrit le fournisseur dans settings.json de T3 Code (cle `config`, sinon T3 ignore
          binaryPath et lance `pi`) en fusionnant avec une instance existante, plus les favoris.
          Ecriture atomique, UTF-8 sans BOM, sauvegarde .bak, rien n'est reecrit si rien ne change,
          uniquement si T3 Code est ferme (sauf -Force : T3 recharge le fichier a chaud).
@@ -27,6 +31,12 @@
 .PARAMETER OmpT3Version
     Version de omp-t3 a installer quand il est absent (defaut : 1.5.0, testee avec omp 19.1.0 et
     T3 Code 0.1.11). Donnee explicitement, elle est installee meme si une autre version est presente.
+.PARAMETER Full
+    Desactive le profil leger par defaut : retire nos launchArgs geres pour revenir a tous les outils
+    omp + tous les ~70 outils MCP de T3 Code.
+.PARAMETER KeepMcpTools
+    Liste d'outils MCP T3 Code a conserver (separes par des virgules), ecrivant OMP_T3_KEEP_MCP_TOOLS
+    dans l'environnement de l'instance. Exemple : "t3_thread_read" (minimal), "none", ou "*".
 .PARAMETER SkipInstall
     N'installe ni Bun, ni omp, ni omp-t3. Le patch des issues et `omp-t3 --check` sont quand meme
     appliques/lances sur le omp-t3 deja installe.
@@ -46,6 +56,8 @@ param(
     [string]$DisplayName = "Oh My Pi",
     [string[]]$Favorites = @(),
     [string]$OmpT3Version = "1.5.0",
+    [switch]$Full,
+    [string]$KeepMcpTools,
     [switch]$SkipInstall,
     [switch]$Force,
     [switch]$Remove,
@@ -185,8 +197,43 @@ function Test-IsOmpT3Launcher([string]$Path) {
     return @("omp-t3", "omp-t3.cmd") -contains [System.IO.Path]::GetFileName($Path.Trim().Trim('"')).ToLowerInvariant()
 }
 
-# ---------------------------------------------------------------- 1..4 install, patch, check
+function Format-LaunchPath([string]$Path) {
+    # Forward slashes avoid backslash-escape mangling in T3 Code's CLI arg tokenizer.
+    $normalized = ($Path -replace '\\', '/')
+    if ($normalized -match '\s') { return '"' + $normalized + '"' }
+    return $normalized
+}
+
+function Test-IsManagedLeanArgs([string]$LaunchArgs) {
+    if ([string]::IsNullOrWhiteSpace($LaunchArgs)) { return $false }
+    return ($LaunchArgs -match 't3code-enhanced[/\\]oh-my-pi[/\\]slim-t3\.ts')
+}
+
+function Install-LeanProfileFiles {
+    $srcDir = Join-Path $PSScriptRoot "oh-my-pi"
+    $srcEco = Join-Path $srcDir "eco.yml"
+    $srcSlim = Join-Path $srcDir "slim-t3.ts"
+    if (-not (Test-Path -LiteralPath $srcEco) -or -not (Test-Path -LiteralPath $srcSlim)) {
+        throw "Fichiers du profil leger introuvables dans $srcDir (eco.yml et slim-t3.ts requis)."
+    }
+    $destDir = Join-Path $env:LOCALAPPDATA "t3code-enhanced\oh-my-pi"
+    New-Item -ItemType Directory -Force -Path $destDir | Out-Null
+    $destEco = Join-Path $destDir "eco.yml"
+    $destSlim = Join-Path $destDir "slim-t3.ts"
+    foreach ($pair in @(@($srcEco, $destEco), @($srcSlim, $destSlim))) {
+        $want = [System.IO.File]::ReadAllText($pair[0], $utf8NoBom)
+        $cur = if (Test-Path -LiteralPath $pair[1]) { [System.IO.File]::ReadAllText($pair[1], $utf8NoBom) } else { $null }
+        if ($cur -cne $want) {
+            Write-FileAtomic $pair[1] $want ($pair[1] + ".bak")
+        }
+    }
+    $leanTools = "read,bash,edit,write,grep,glob,web_search,ask"
+    return "--no-lsp --tools $leanTools --config $(Format-LaunchPath $destEco) --extension $(Format-LaunchPath $destSlim)"
+}
+
+# ---------------------------------------------------------------- 1..5 install, patch, check, lean profile
 $ompT3Cmd = $null
+$managedLaunchArgs = $null
 if (-not $Remove) {
     $npm = Get-CommandPath "npm.cmd"
     if (-not $npm) { throw "npm est introuvable (Node.js requis par omp-t3)." }
@@ -303,6 +350,10 @@ if (-not $Remove) {
     }
     foreach ($w in $warnings) { Write-Host "[WARN] omp-t3 --check : $(($w -replace '^\[(WARN|FAIL)\]\s*', '').Trim())" -ForegroundColor Yellow }
     Write-Host "[OK] omp-t3 --check reussi ($ompT3Cmd)" -ForegroundColor Green
+    if (-not $Full) {
+        $managedLaunchArgs = Install-LeanProfileFiles
+        Write-Host "[OK] Profil leger installe (%LOCALAPPDATA%\t3code-enhanced\oh-my-pi)" -ForegroundColor Green
+    }
   }
 }
 
@@ -400,6 +451,38 @@ if ($VerifyError) {
     $instance.config | Add-Member -NotePropertyName "binaryPath" -NotePropertyValue $ompT3Cmd -Force
     if ($null -ne $instance.PSObject.Properties["binaryPath"]) { $instance.PSObject.Properties.Remove("binaryPath") }
 
+    $existingLaunchProp = $instance.config.PSObject.Properties["launchArgs"]
+    $existingLaunch = if ($null -ne $existingLaunchProp) { [string]$existingLaunchProp.Value } else { "" }
+    if ($Full) {
+        if (Test-IsManagedLeanArgs $existingLaunch) {
+            $instance.config.PSObject.Properties.Remove("launchArgs")
+        } elseif (-not [string]::IsNullOrWhiteSpace($existingLaunch)) {
+            Write-Warning "launchArgs personnalises conserves malgre -Full : $existingLaunch"
+        }
+        if ($null -ne $instance.PSObject.Properties["environment"] -and $null -ne $instance.environment) {
+            $filteredEnv = @($instance.environment | Where-Object { $_.name -ne "OMP_T3_KEEP_MCP_TOOLS" })
+            if ($filteredEnv.Count -eq 0) {
+                $instance.PSObject.Properties.Remove("environment")
+            } else {
+                $instance.environment = $filteredEnv
+            }
+        }
+    } elseif ($managedLaunchArgs) {
+        if ([string]::IsNullOrWhiteSpace($existingLaunch) -or (Test-IsManagedLeanArgs $existingLaunch)) {
+            $instance.config | Add-Member -NotePropertyName "launchArgs" -NotePropertyValue $managedLaunchArgs -Force
+        } else {
+            Write-Warning "launchArgs personnalises deja presents sur '$InstanceId' ; profil leger non applique automatiquement. Videz launchArgs ou ajoutez : $managedLaunchArgs"
+        }
+        if ($PSBoundParameters.ContainsKey("KeepMcpTools")) {
+            $envList = @()
+            if ($null -ne $instance.PSObject.Properties["environment"] -and $null -ne $instance.environment) {
+                $envList = @($instance.environment | Where-Object { $_.name -ne "OMP_T3_KEEP_MCP_TOOLS" })
+            }
+            $envList += [pscustomobject]@{ name = "OMP_T3_KEEP_MCP_TOOLS"; value = $KeepMcpTools }
+            $instance | Add-Member -NotePropertyName "environment" -NotePropertyValue @($envList) -Force
+        }
+    }
+
     foreach ($m in $Favorites) {
         if ($m -notmatch '^[A-Za-z0-9._-]+/[A-Za-z0-9._:/@+-]+$') { Write-Warning "Favori ignore (format <fournisseur>/<modele>) : $m"; continue }
         if (-not ($favs | Where-Object { $_.provider -eq $InstanceId -and $_.model -eq $m })) {
@@ -439,6 +522,7 @@ if ($VerifyError) {
 if ($Remove) {
     Write-Host "[OK] Instance '$InstanceId' et ses favoris retires de settings.json (sauvegarde : settings.json.bak)." -ForegroundColor Yellow
 } else {
-    Write-Host "[OK] '$($instance.displayName)' ($InstanceId) -> $ompT3Cmd ; $(@($favs | Where-Object { $_.provider -eq $InstanceId }).Count) favori(s). Sauvegarde : settings.json.bak" -ForegroundColor Green
+    $profileNote = if ($Full) { "profil complet (-Full)" } else { "profil leger par defaut" }
+    Write-Host "[OK] '$($instance.displayName)' ($InstanceId) -> $ompT3Cmd ($profileNote) ; $(@($favs | Where-Object { $_.provider -eq $InstanceId }).Count) favori(s). Sauvegarde : settings.json.bak" -ForegroundColor Green
     Write-Host "     Si T3 Code etait ouvert, il recharge settings.json tout seul ; sinon ouvrez-le et choisissez '$($instance.displayName)'." -ForegroundColor Cyan
 }

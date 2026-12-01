@@ -1,0 +1,35 @@
+# Managed by t3code-enhanced (setup-oh-my-pi.ps1).
+# Keeps file editing (hashline), terminal, grep/glob, and keyless web search/fetch;
+# disables heavy IDE/browser/telemetry overhead to cut API token usage in T3 Code.
+defaultThinkingLevel: low
+
+lsp:
+  enabled: false
+debug:
+  enabled: false
+astEdit:
+  enabled: false
+browser:
+  enabled: false
+eval:
+  py: false
+  js: false
+  tools:
+    enabled: false
+find:
+  enabled: off
+todo:
+  enabled: false
+
+web_search:
+  enabled: true
+fetch:
+  enabled: true
+providers:
+  webKeyless: true
+  cacheWarming: off
+
+telemetry:
+  otlpExportEnabled: false
+dev:
+  autoqa: false

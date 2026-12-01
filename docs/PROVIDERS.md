@@ -64,7 +64,50 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .\setup-oh-my-pi.ps1 `
   -Favorites "<provider>/<model>,<provider>/<other-model>"
 ```
 
-Take the model ids from `omp models ls <pattern>` (e.g. `zai/glm-5.3`). Close T3 Code first, or add `-Force` (T3 Code reloads `settings.json` live). If T3 Code is open without `-Force`, the script still installs and patches omp-t3 but leaves `settings.json` untouched and exits with code 2. Re-running is safe: it keeps your instance's `environment`, colour, other `config` keys and on/off state, never downgrades omp-t3, and skips the write when nothing changes. Undo with `-Remove`.
+Take the model ids from `omp models ls <pattern>` (e.g. `refuseless/deepseek-v4.1-flash-abliterated-fast` or `zai/glm-5.4`). Close T3 Code first, or add `-Force` (T3 Code reloads `settings.json` live). If T3 Code is open without `-Force`, the script still installs and patches omp-t3 but leaves `settings.json` untouched and exits with code 2. Re-running is safe: it keeps your instance's `environment`, colour, other `config` keys and on/off state, never downgrades omp-t3, and skips the write when nothing changes. Undo with `-Remove`.
+
+### Lean profile (enabled by default)
+
+By default, running `omp-t3` inside T3 Code with an OpenAI-compatible provider (such as DeepSeek or Refuseless) sends **~18k input tokens on Turn 1** before your prompt is even processed:
+
+- **~9.4k tokens** come from T3 Code's `pi-t3-mcp-extension`, which eagerly loads all ~70 `mcp__t3-code__*` tool schemas whenever `model.api === "openai-completions"`, plus ~1k tokens of orchestration/PR instructions.
+- **~3.0k tokens** come from `omp-t3`'s default 15-tool list (`lsp`, `debug`, `ast_edit`, `eval`/browser, `find`, `todo`, `wait`).
+
+`setup-oh-my-pi.ps1` installs two managed files into `%LOCALAPPDATA%\t3code-enhanced\oh-my-pi\` (`eco.yml` and `slim-t3.ts`) and wires them through `config.launchArgs` (using forward slashes and `--extension` so T3 Code's `resolvePiLaunchArgs` accepts them cleanly):
+
+- **Kept `omp` tools (8):** `read`, `bash`, `edit` (hashline), `write`, `grep`, `glob`, `web_search` (+ keyless `fetch`), `ask`. Passing `--tools` explicitly also skips `omp-t3`'s startup validation probe.
+- **Disabled via `eco.yml`:** `lsp`, `debug`, `astEdit`, `browser`, `eval`, `find`, `todo`, `providers.cacheWarming`, `telemetry.otlpExportEnabled`, `dev.autoqa`; `defaultThinkingLevel` set to `low`.
+- **Kept T3 Code MCP tools (15 via `slim-t3.ts`):**
+  - Threads & Context Handoff: `t3_thread_read`, `t3_thread_list`, `t3_thread_search`, `t3_thread_send`, `t3_thread_launch`, `t3_thread_wait`
+  - Delegation: `orchestrator_capabilities`, `delegate_task`, `task_status`, `task_cancel`
+  - Schedules & inline HTML visuals: `schedule_task`, `list_scheduled_tasks`, `delete_scheduled_task`, `html_preview`, `html_render`
+  - Replaces the ~1k-token orchestration/PR prompt block with a 5-line reminder for the kept tools.
+
+#### Live T3 Code benchmark (`refuseless/deepseek-v4.1-flash-abliterated-fast`, identical 2-turn web search)
+
+| Metric | Before (stock `omp-t3`) | After (lean default) | Delta |
+| --- | ---: | ---: | ---: |
+| Turn 1 input tokens | 18,165 | **7,921** | **-56.4%** |
+| Total input (2 turns) | 39,046 | **18,190** | **-53.4%** |
+| Real cost (Refuseless rates) | $0.00292 | **$0.00160** | **-45.2%** |
+| Wall time | 20 s | **15 s** | **-25%** |
+| `web_search` + `t3_thread_read` | OK | **OK** | No regression |
+
+#### Customizing or disabling the lean profile
+
+- **Keep fewer or more T3 MCP tools:** pass `-KeepMcpTools` (writes `OMP_T3_KEEP_MCP_TOOLS` on the T3 instance):
+  ```powershell
+  # Ultra-minimal (Context Handoff only -> ~5.8k tokens Turn 1)
+  powershell -NoProfile -ExecutionPolicy Bypass -File .\setup-oh-my-pi.ps1 -SkipInstall -Force -KeepMcpTools "t3_thread_read"
+
+  # Zero T3 MCP tools, or all T3 MCP tools
+  # -KeepMcpTools "none"   |   -KeepMcpTools "*"
+  ```
+- **Restore stock heavy tools + all ~70 T3 MCP tools:**
+  ```powershell
+  powershell -NoProfile -ExecutionPolicy Bypass -File .\setup-oh-my-pi.ps1 -SkipInstall -Force -Full
+  ```
+- If you already set custom `launchArgs` on your instance, the script preserves them and prints a warning instead of overwriting them.
 
 ### What does not work, and why
 

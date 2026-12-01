@@ -14,6 +14,7 @@ Instant Windows Explorer right-click integration and startup optimizations for *
 | **Cold start** (app closed → folder open) | 36–42 s | **4.72 s** | **~8×** |
 | Closed-app detection | ~21,000 ms | **15 ms** | **~1,400×** |
 | Rotated trace logs | 131.9 MB | **~10 MB** | **-92%** |
+| **Oh My Pi Turn 1 overhead** (T3 Code + Refuseless) | 18,165 tokens | **7,921 tokens** | **-56%** (-45% cost) |
 
 ## Quick Start
 
@@ -37,8 +38,9 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .\add-defender-exclusions.ps
 # what was left out, and install the /recap command
 powershell -NoProfile -ExecutionPolicy Bypass -File .\improve-handoff.ps1
 
-# Add Oh My Pi as a T3 Code provider
-# (close T3 Code first, or add -Force: T3 Code reloads settings.json live)
+# Add Oh My Pi as a T3 Code provider (lean profile on by default: -56% Turn-1 tokens,
+# keeps files, terminal, free web search, handoff, delegation, schedules & HTML charts;
+# add -Full to keep every stock/MCP tool, or -Force if T3 Code is already open)
 powershell -NoProfile -ExecutionPolicy Bypass -File .\setup-oh-my-pi.ps1 -Favorites "<provider>/<model>"
 ```
 
@@ -90,6 +92,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .\remove-defender-exclusions
 - [`install.ps1`](install.ps1) / [`uninstall.ps1`](uninstall.ps1) — Context menu installer & uninstaller (`HKCU`)
 - [`optimize-t3code.ps1`](optimize-t3code.ps1) — Disables provider update checks, cleans rotated logs, optimizes SQLite, optional autostart
 - [`add-defender-exclusions.ps1`](add-defender-exclusions.ps1) / [`remove-defender-exclusions.ps1`](remove-defender-exclusions.ps1) — Windows Defender exclusions
-- [`setup-oh-my-pi.ps1`](setup-oh-my-pi.ps1) — Oh My Pi provider via omp-t3 (Bun/omp checks, GitHub-issue opt-in patch, `settings.json` + favorites)
+- [`setup-oh-my-pi.ps1`](setup-oh-my-pi.ps1) — Oh My Pi provider via omp-t3 (lean profile by default, Bun/omp checks, GitHub-issue opt-in patch, `settings.json` + favorites)
+- [`oh-my-pi/`](oh-my-pi/) — Managed lean profile files (`eco.yml` + `slim-t3.ts`) installed by `setup-oh-my-pi.ps1`
 - [`improve-handoff.ps1`](improve-handoff.ps1) — Max handoff excerpt (`T3CODE_CONTEXT_HANDOFF_TOKEN_CAP=64000`), re-read rule in each agent's global instructions, `/recap` command (`-Undo`)
-- [`docs/PROVIDERS.md`](docs/PROVIDERS.md) — OpenCode v2, handoff, Oh My Pi: traps and fixes
+- [`docs/PROVIDERS.md`](docs/PROVIDERS.md) — OpenCode v2, handoff, Oh My Pi (lean profile internals, traps and fixes)
