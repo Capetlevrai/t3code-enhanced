@@ -29,6 +29,22 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .\optimize-t3code.ps1
 powershell -NoProfile -ExecutionPolicy Bypass -File .\add-defender-exclusions.ps1
 ```
 
+## Optional: "Ouvrir dans Claude Code" (Claude Desktop)
+
+Not enabled by default (independent from `install.ps1`). Adds a Windows Explorer right-click entry (`Directory`, folder background, and drives) that opens the current folder directly in the **Claude Desktop** app's **Code** tab — no admin required:
+
+```powershell
+# Install ("Ouvrir dans Claude Code" — add -Label "Open in Claude Code" to customize)
+powershell -NoProfile -ExecutionPolicy Bypass -File .\install-claude-code-menu.ps1
+
+# Uninstall
+powershell -NoProfile -ExecutionPolicy Bypass -File .\install-claude-code-menu.ps1 -Uninstall
+```
+
+- Uses Claude Desktop's native `claude://code/new?folder=<utf8-encoded-path>&source=os_open` deep link via a console-free VBScript launcher ([`open-in-claude-code.vbs`](open-in-claude-code.vbs)), so folder paths with spaces, accents, or special characters work cleanly and the shortcut survives Claude Desktop updates.
+- Builds a local multi-resolution `claude.ico` in `%LOCALAPPDATA%\claude-code-context-menu\` from the installed Claude Desktop package (MSIX / Store or Squirrel `.exe`) so versioned `WindowsApps` updates never break the menu icon.
+- Requires Claude Desktop to be installed (the `claude://` protocol handler must be registered).
+
 ## Providers
 
 [`docs/PROVIDERS.md`](docs/PROVIDERS.md) covers moving OpenCode to v2, what a provider switch (handoff) really passes to the next model, and adding **Oh My Pi** through the [omp-t3](https://github.com/hashangit/omp-t3) shim:
@@ -90,6 +106,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .\remove-defender-exclusions
 - [`open-in-t3code.cs`](open-in-t3code.cs) — Native C# launcher (direct named-pipe IPC)
 - [`open-in-t3code.vbs`](open-in-t3code.vbs) — Fallback VBScript launcher
 - [`install.ps1`](install.ps1) / [`uninstall.ps1`](uninstall.ps1) — Context menu installer & uninstaller (`HKCU`)
+- [`install-claude-code-menu.ps1`](install-claude-code-menu.ps1) / [`open-in-claude-code.vbs`](open-in-claude-code.vbs) — Opt-in "Ouvrir dans Claude Code" context menu for Claude Desktop (`-Uninstall`, `-Label`)
 - [`optimize-t3code.ps1`](optimize-t3code.ps1) — Disables provider update checks, cleans rotated logs, optimizes SQLite, optional autostart
 - [`add-defender-exclusions.ps1`](add-defender-exclusions.ps1) / [`remove-defender-exclusions.ps1`](remove-defender-exclusions.ps1) — Windows Defender exclusions
 - [`setup-oh-my-pi.ps1`](setup-oh-my-pi.ps1) — Oh My Pi provider via omp-t3 (lean profile by default, Bun/omp checks, GitHub-issue opt-in patch, `settings.json` + favorites)
