@@ -1,8 +1,8 @@
-# Providers: OpenCode v2 and Oh My Pi (Windows)
+# Providers: OpenCode v2, Oh My Pi, and Multiple Codex Accounts (Windows)
 
 Field notes from setting these up on T3 Code 0.1.11 (Windows 11). Each item is a trap that cost time; the fix is listed with how to check it.
 
-Tested versions: T3 Code 0.1.11, OpenCode 2.3.2, omp 19.1.0 (Bun package), omp-t3 1.5.0, Bun 1.4.5, Node 24.
+Tested versions: T3 Code 0.1.11, Codex CLI 0.177.3, OpenCode 2.3.2, omp 19.1.0 (Bun package), omp-t3 1.5.0, Bun 1.4.5, Node 24.
 
 ## 1. OpenCode: move to v2
 
@@ -187,6 +187,150 @@ omp-t3 --check        # expect "All checks passed!"; a first-run [WARN] about ex
 
 In T3 Code, *Oh My Pi* should list your omp models. A one-line prompt should then answer and finish its turn (it should not stay "running").
 
+## 4. Multiple ChatGPT / Codex accounts (Windows)
+
+T3 Code supports running several Codex instances in parallel without signing out and back in, using a **shadow home** (`shadowHomePath`). Each instance keeps its own private `auth.json` (its own ChatGPT login) while symlinking `sessions`, `config.toml`, `AGENTS.md`, `skills`, and `plugins` from the shared `CODEX_HOME` (`~\.codex`).
+
+Because both instances share the same `homePath`, you can switch accounts mid-thread from the model picker. Switching is manual — T3 Code does not auto-failover when one account hits its rate limit.
+
+> **Note:** OpenAI's terms prohibit circumventing usage limits across accounts. Shadow homes are designed to separate distinct accounts (e.g. work and personal); use at your own discretion.
+
+### Step-by-step setup
+
+#### 1. Enable Windows Developer Mode (required for symlinks)
+
+T3 Code materializes a shadow home by creating file and directory symlinks (`fs.symlink`) from the shadow folder to `~\.codex`. On Windows, unprivileged symlink creation fails with `EPERM` unless **Developer Mode** is enabled (no reboot required):
+
+```powershell
+# Opens Windows Settings -> System -> For developers
+Start-Process "ms-settings:developers"
+```
+
+Toggle **Developer Mode** on and accept the prompt, then verify from a **non-Administrator** PowerShell:
+
+```powershell
+(Get-ItemProperty "HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\AppModelUnlock").AllowDevelopmentWithoutDevLicense
+# expect: 1
+```
+
+#### 2. Sign in with the second ChatGPT account (non-Administrator PowerShell!)
+
+Open a **normal (non-elevated)** PowerShell window — **do not** run this as Administrator (see Trap #3 below):
+
+```powershell
+New-Item -ItemType Directory -Force "$env:USERPROFILE\.codex_account2" | Out-Null
+$env:CODEX_HOME="$env:USERPROFILE\.codex_account2"; codex login
+```
+
+- Keep `~\.codex_account2` fresh — **do not** copy your existing `~\.codex` contents into it.
+- When the browser opens, sign in with the **2nd ChatGPT account**. If the browser automatically reuses your 1st account, copy the login URL into an Incognito/Private window.
+- If the browser callback fails or OpenAI's auth gateway times out (`504`), use device code auth instead (enable *Device code sign-in* in the 2nd account's ChatGPT security settings first):
+  ```powershell
+  $env:CODEX_HOME="$env:USERPROFILE\.codex_account2"; codex login --device-auth
+  ```
+
+#### 3. Remove `auth.json.lock` before enabling the instance
+
+`codex login` creates an empty `auth.json.lock` file in the shadow folder. Delete it now so it does not collide with `~\.codex\auth.json.lock` when T3 Code creates symlinks (see Trap #2):
+
+```powershell
+Remove-Item -Force "$env:USERPROFILE\.codex_account2\auth.json.lock" -ErrorAction SilentlyContinue
+```
+
+#### 4. Add the second Codex instance in T3 Code
+
+Either add it in **Settings → Providers → `+` → Codex → Configure manually** with:
+
+| Field | Value |
+| --- | --- |
+| Display name | `Codex Account 2` (or any label) |
+| **CODEX_HOME path** | `C:\Users\<you>\.codex` |
+| **Shadow home path** | `C:\Users\<you>\.codex_account2` |
+
+Or register it directly in `~\.t3\userdata\settings.json` (close T3 Code first or toggle the instance afterwards):
+
+```powershell
+$settingsPath = "$env:USERPROFILE\.t3\userdata\settings.json"
+Copy-Item $settingsPath "$settingsPath.bak" -Force
+$json = Get-Content $settingsPath -Raw | ConvertFrom-Json
+if (-not $json.providerInstances) {
+  $json | Add-Member -NotePropertyName providerInstances -NotePropertyValue ([pscustomobject]@{})
+}
+$instance = [pscustomobject]@{
+  driver      = "codex"
+  displayName = "Codex Account 2"
+  enabled     = $true
+  config      = [pscustomobject]@{
+    homePath       = "$env:USERPROFILE\.codex"
+    shadowHomePath = "$env:USERPROFILE\.codex_account2"
+  }
+}
+$json.providerInstances | Add-Member -NotePropertyName "codex_account2" -NotePropertyValue $instance -Force
+$utf8NoBom = New-Object System.Text.UTF8Encoding($false)
+[System.IO.File]::WriteAllText($settingsPath, ($json | ConvertTo-Json -Depth 10), $utf8NoBom)
+```
+
+Resulting entry under `providerInstances`:
+
+```json
+"codex_account2": {
+  "driver": "codex",
+  "displayName": "Codex Account 2",
+  "enabled": true,
+  "config": {
+    "homePath": "C:\\Users\\<you>\\.codex",
+    "shadowHomePath": "C:\\Users\\<you>\\.codex_account2"
+  }
+}
+```
+
+#### 5. Restart T3 Code and verify
+
+1. Quit T3 Code completely and reopen it.
+2. Open **Settings → Providers**: both **Codex** and **Codex Account 2** should show `Authenticated · ChatGPT Plus Subscription`.
+3. Optionally verify both logins point to different accounts (prints only email/plan, no tokens):
+   ```powershell
+   foreach ($p in @("$env:USERPROFILE\.codex\auth.json", "$env:USERPROFILE\.codex_account2\auth.json")) {
+     $jwt = (Get-Content $p -Raw | ConvertFrom-Json).tokens.id_token.Split('.')[1].Replace('-','+').Replace('_','/')
+     $pad = $jwt.PadRight($jwt.Length + ((4 - $jwt.Length % 4) % 4), '=')
+     $c = [Text.Encoding]::UTF8.GetString([Convert]::FromBase64String($pad)) | ConvertFrom-Json
+     Write-Output "$p -> $($c.email) | $($c.'https://api.openai.com/auth'.chatgpt_plan_type)"
+   }
+   ```
+
+### Alternative without Developer Mode (isolated `CODEX_HOME`)
+
+If you cannot or do not want to enable Windows Developer Mode, leave `shadowHomePath` empty and set `homePath` directly to `C:\Users\<you>\.codex_account2`. No symlinks are created, so it works immediately. Trade-off: Codex config, plugins, skills, and native Codex sessions are completely separate between the two accounts (switching mid-thread in T3 Code falls back to T3 Code's context handoff instead of native Codex session continuation).
+
+### Traps (Windows)
+
+1. **`Codex shadow home filesystem operation 'symlink' failed for '...\sessions'`.** Windows Developer Mode is off, so `fs.symlink` fails with `EPERM`. Turn on **Developer Mode** (`Start-Process "ms-settings:developers"`), then toggle the instance's enable switch off and back on (or restart T3 Code).
+
+2. **`Cannot create Codex shadow home entry 'auth.json.lock' because '...' already exists and is not a symlink`.** T3 Code's `CodexHomeLayout` only treats `auth.json`, `auth.lock`, and `models_cache.json` as private shadow files (`log`, `memories`, `tmp`, and `.DS_Store` are local). Because `codex login` creates an empty `auth.json.lock` alongside `auth.json`, and `~\.codex\auth.json.lock` also exists, T3 Code refuses to overwrite it. Delete `~\.codex_account2\auth.json.lock` before enabling the instance.
+
+3. **`Codex app-server provider probe failed: workspace routing discovery unauthorized (401)` (with `os error 1307` in Codex logs).** Happens if you ran `codex login` in an **Administrator** PowerShell. Windows stamps `auth.json`, `auth.lock`, `log`, and `tmp` with owner `BUILTIN\Administrators`. Later, when T3 Code's non-elevated `codex app-server` tries to refresh an expired token (or after upgrading the 2nd account from Free to Plus), Windows refuses to set the owner on the replaced file (`ERROR_INVALID_OWNER`, `os error 1307`), leaving the expired token on disk so every probe returns `401`.
+   Fix ownership without Admin (rewrites the files under your own user account):
+   ```powershell
+   $dir = "$env:USERPROFILE\.codex_account2"
+   $auth = Join-Path $dir "auth.json"
+   [System.IO.File]::WriteAllBytes("$auth.fix", [System.IO.File]::ReadAllBytes($auth))
+   Remove-Item -Force $auth
+   Rename-Item -Path "$auth.fix" -NewName "auth.json"
+   Remove-Item -Force (Join-Path $dir "auth.lock") -ErrorAction SilentlyContinue
+   foreach ($sub in @("log", "tmp")) {
+     $p = Join-Path $dir $sub
+     if (Test-Path $p) {
+       Remove-Item -Recurse -Force $p
+       New-Item -ItemType Directory -Path $p | Out-Null
+     }
+   }
+   ```
+   Then click **Refresh** in **Settings → Providers**.
+
+4. **Clicking Refresh does not clear `Driver 'codex' failed to create instance`.** T3 Code's **Refresh** button only re-probes already-created live instances, not instances that failed creation at startup. Toggle the instance's blue enable switch off and back on, or restart T3 Code.
+
+5. **Mid-thread switching does not offer the 2nd Codex instance.** Both instances must resolve to the exact same `CODEX_HOME` path. If the original `Codex` instance still has an empty **CODEX_HOME path**, set it explicitly to `C:\Users\<you>\.codex` in **Settings → Providers** and restart T3 Code.
+
 ## Troubleshooting
 
 | Symptom | Check |
@@ -199,3 +343,6 @@ In T3 Code, *Oh My Pi* should list your omp models. A one-line prompt should the
 | Setup warns *Plusieurs omp sur ce PC* | `Get-Command omp -All` / `where.exe omp`: keep one (delete the other or take its folder off PATH). T3 Code runs the first one. |
 | Setup stops with *omp-t3 a change* | A new omp-t3 moved the issue-filing code: check `src/doctor.js` by hand before using it. |
 | OpenCode adapter errors after an update | `opencode --version` is 2.x; restart T3 Code. |
+| *Codex shadow home filesystem operation 'symlink' failed* | Enable Windows Developer Mode (`Start-Process "ms-settings:developers"`), then toggle the instance off/on or restart T3 Code. |
+| *Cannot create Codex shadow home entry 'auth.json.lock'* | Delete `~\.codex_account2\auth.json.lock`, then toggle the instance off/on or restart T3 Code. |
+| *Codex app-server provider probe failed: workspace routing discovery unauthorized (401)* | Check `(Get-Acl "$env:USERPROFILE\.codex_account2\auth.json").Owner`: if `BUILTIN\Administrators`, rewrite `auth.json` under your user account (see Section 4, Trap #3), then click **Refresh**. |

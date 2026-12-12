@@ -47,7 +47,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .\install-claude-code-menu.p
 
 ## Providers
 
-[`docs/PROVIDERS.md`](docs/PROVIDERS.md) covers moving OpenCode to v2, what a provider switch (handoff) really passes to the next model, and adding **Oh My Pi** through the [omp-t3](https://github.com/hashangit/omp-t3) shim:
+[`docs/PROVIDERS.md`](docs/PROVIDERS.md) covers moving OpenCode to v2, what a provider switch (handoff) really passes to the next model, adding **Oh My Pi** through the [omp-t3](https://github.com/hashangit/omp-t3) shim, and running [**multiple ChatGPT / Codex accounts on Windows**](docs/PROVIDERS.md#4-multiple-chatgpt--codex-accounts-windows) via a shadow home (including Windows Developer Mode, `auth.json.lock`, and `BUILTIN\Administrators` ownership traps):
 
 ```powershell
 # Pass 4x more history when switching provider mid-thread, teach every agent to re-read
@@ -112,4 +112,4 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .\remove-defender-exclusions
 - [`setup-oh-my-pi.ps1`](setup-oh-my-pi.ps1) — Oh My Pi provider via omp-t3 (lean profile by default, Bun/omp checks, GitHub-issue opt-in patch, `settings.json` + favorites)
 - [`oh-my-pi/`](oh-my-pi/) — Managed lean profile files (`eco.yml` + `slim-t3.ts`) installed by `setup-oh-my-pi.ps1`
 - [`improve-handoff.ps1`](improve-handoff.ps1) — Max handoff excerpt (`T3CODE_CONTEXT_HANDOFF_TOKEN_CAP=64000`), re-read rule in each agent's global instructions, `/recap` command (`-Undo`)
-- [`docs/PROVIDERS.md`](docs/PROVIDERS.md) — OpenCode v2, handoff, Oh My Pi (lean profile internals, traps and fixes)
+- [`docs/PROVIDERS.md`](docs/PROVIDERS.md) — OpenCode v2, handoff, Oh My Pi (lean profile internals, traps and fixes), and multiple ChatGPT / Codex accounts on Windows (shadow home setup & traps)
