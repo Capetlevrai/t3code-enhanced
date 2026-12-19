@@ -1,7 +1,7 @@
 'use strict';
 
 // Preloaded via `node --require` before omp-t3/bin/omp-t3.
-// Isolates omp-t3 into %LOCALAPPDATA%\CapetLocal\t3code-omp so T3 Code's
+// Isolates omp-t3 into <CapetLocal>/t3code-omp so T3 Code's
 // "IA locale" provider exposes only local CapetLocal models, never collides
 // with the "Oh My Pi" provider cache, and auto-starts the standalone gateway
 // on 127.0.0.1:8190 when Paseo is not already running.
@@ -12,14 +12,23 @@ const net = require('node:net');
 const os = require('node:os');
 const path = require('node:path');
 
+function defaultCapetLocalHome() {
+  if (process.platform === 'win32') {
+    return path.join(process.env.LOCALAPPDATA || path.join(os.homedir(), 'AppData', 'Local'), 'CapetLocal');
+  }
+  if (process.platform === 'darwin') {
+    return path.join(os.homedir(), 'Library', 'Application Support', 'CapetLocal');
+  }
+  return path.join(process.env.XDG_DATA_HOME || path.join(os.homedir(), '.local', 'share'), 'CapetLocal');
+}
+
 const rawHome = (process.env.CAPET_LOCAL_HOME || '').trim().replace(/^"|"$/g, '');
-const defaultHome = path.join(
-  process.env.LOCALAPPDATA || path.join(os.homedir(), 'AppData', 'Local'),
-  'CapetLocal'
-);
+const defaultHome = defaultCapetLocalHome();
 const pointer = path.join(defaultHome, 'home.txt');
-const capetLocalHome = path.resolve(rawHome ||
-  (fs.existsSync(pointer) && fs.readFileSync(pointer, 'utf8').trim()) || defaultHome);
+const pointerHome = fs.existsSync(pointer)
+  ? fs.readFileSync(pointer, 'utf8').replace(/^\uFEFF/, '').trim()
+  : '';
+const capetLocalHome = path.resolve(rawHome || pointerHome || defaultHome);
 process.env.CAPET_LOCAL_HOME = capetLocalHome;
 const agentDir = path.join(capetLocalHome, 't3code-omp');
 const cacheDir = path.join(agentDir, 'cache');
@@ -176,9 +185,13 @@ if (shouldEnsureDaemon) {
       sock.destroy();
 
       const exe = process.platform === 'win32' ? 'bun.exe' : 'bun';
-      const bunCmd = [process.env.BUN_INSTALL, path.join(os.homedir(), '.bun')]
-        .filter(Boolean).map(root => path.join(root.replace(/^"|"$/g, ''), 'bin', exe))
-        .find(file => fs.existsSync(file)) || exe;
+      const bunCandidates = [process.env.BUN_INSTALL, path.join(os.homedir(), '.bun')]
+        .filter(Boolean)
+        .map(root => path.join(root.replace(/^"|"$/g, ''), 'bin', exe));
+      if (process.platform !== 'win32') {
+        bunCandidates.push('/opt/homebrew/bin/bun', '/usr/local/bin/bun');
+      }
+      const bunCmd = bunCandidates.find(file => fs.existsSync(file)) || exe;
 
       // Concurrent RPC launches must not leave extra detached servers retrying forever.
       const lock = path.join(capetLocalHome, 't3code-start.lock');

@@ -1,0 +1,57 @@
+#!/usr/bin/env sh
+set -eu
+
+# Resolve directory of this launcher (following symlinks portably on Linux & macOS).
+SELF="$0"
+while [ -L "$SELF" ]; do
+  LINK_DIR=$(CDPATH= cd -- "$(dirname -- "$SELF")" && pwd)
+  TARGET=$(readlink "$SELF")
+  case "$TARGET" in
+    /*) SELF="$TARGET" ;;
+    *) SELF="$LINK_DIR/$TARGET" ;;
+  esac
+done
+DIR=$(CDPATH= cd -- "$(dirname -- "$SELF")" && pwd)
+
+# Locate omp-t3 JS entry point (env override -> global npm root -> PATH).
+OMP_T3_BIN="${OMP_T3_BIN:-}"
+
+if [ -n "$OMP_T3_BIN" ] && [ ! -f "$OMP_T3_BIN" ]; then
+  OMP_T3_BIN=""
+fi
+
+if [ -z "$OMP_T3_BIN" ] && command -v npm >/dev/null 2>&1; then
+  NPM_ROOT=$(npm root -g 2>/dev/null || true)
+  if [ -n "$NPM_ROOT" ] && [ -f "$NPM_ROOT/omp-t3/bin/omp-t3" ]; then
+    OMP_T3_BIN="$NPM_ROOT/omp-t3/bin/omp-t3"
+  fi
+fi
+
+if [ -z "$OMP_T3_BIN" ] && command -v omp-t3 >/dev/null 2>&1; then
+  FOUND=$(command -v omp-t3)
+  if [ -f "$FOUND" ]; then
+    OMP_T3_BIN="$FOUND"
+  fi
+fi
+
+if [ -z "$OMP_T3_BIN" ]; then
+  for CANDIDATE in \
+    "$HOME/.npm-global/lib/node_modules/omp-t3/bin/omp-t3" \
+    "$HOME/.local/lib/node_modules/omp-t3/bin/omp-t3" \
+    "/opt/homebrew/lib/node_modules/omp-t3/bin/omp-t3" \
+    "/usr/local/lib/node_modules/omp-t3/bin/omp-t3" \
+    "/usr/lib/node_modules/omp-t3/bin/omp-t3"
+  do
+    if [ -f "$CANDIDATE" ]; then
+      OMP_T3_BIN="$CANDIDATE"
+      break
+    fi
+  done
+fi
+
+if [ -z "$OMP_T3_BIN" ]; then
+  printf '[ia-locale] Erreur : omp-t3 introuvable. Installez-le avec : npm install -g omp-t3\n' >&2
+  exit 127
+fi
+
+exec node --require "$DIR/ia-locale-hook.cjs" "$OMP_T3_BIN" "$@"

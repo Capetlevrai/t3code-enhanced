@@ -1,0 +1,360 @@
+#!/usr/bin/env node
+'use strict';
+
+// Lightweight zero-dependency CLI for the CapetLocal gateway (127.0.0.1:8190).
+// Supports status, start, stop, pause (game mode), resume, --json, --waybar, --swiftbar.
+
+const http = require('node:http');
+const path = require('node:path');
+
+const BASE_URL = (process.env.CAPET_GATEWAY_URL || 'http://127.0.0.1:8190').replace(/\/+$/, '');
+
+function requestJson(method, route, body, timeoutMs = 5000) {
+  return new Promise((resolve, reject) => {
+    const url = new URL(`${BASE_URL}${route}`);
+    const payload = body !== undefined ? JSON.stringify(body) : null;
+    const headers = {
+      Host: url.host,
+      Accept: 'application/json',
+    };
+    if (payload !== null) {
+      headers['Content-Type'] = 'application/json';
+      headers['Content-Length'] = Buffer.byteLength(payload);
+    }
+    const req = http.request(
+      {
+        hostname: url.hostname,
+        port: url.port || (url.protocol === 'https:' ? 443 : 80),
+        path: `${url.pathname}${url.search}`,
+        method,
+        headers,
+        timeout: timeoutMs,
+      },
+      (res) => {
+        const chunks = [];
+        res.on('data', (chunk) => chunks.push(chunk));
+        res.on('end', () => {
+          const text = Buffer.concat(chunks).toString('utf8');
+          let json = null;
+          try {
+            json = text ? JSON.parse(text) : {};
+          } catch {
+            json = { raw: text };
+          }
+          resolve({ statusCode: res.statusCode || 0, data: json, text });
+        });
+      }
+    );
+    req.on('timeout', () => {
+      req.destroy(new Error(`Délai dépassé (${timeoutMs} ms) sur ${method} ${route}`));
+    });
+    req.on('error', reject);
+    if (payload !== null) req.write(payload);
+    req.end();
+  });
+}
+
+function fmtGb(mib) {
+  if (typeof mib !== 'number' || !Number.isFinite(mib) || mib < 0) return null;
+  return `${(mib / 1024).toFixed(1)} Go`;
+}
+
+function fmtCtx(ctx) {
+  if (typeof ctx !== 'number' || !Number.isFinite(ctx) || ctx <= 0) return null;
+  if (ctx >= 1024 && ctx % 1024 === 0) return `${ctx / 1024}k`;
+  return `${Math.round(ctx / 1000)}k (${ctx})`;
+}
+
+function resolveModelLabel(status) {
+  const modelId = status?.engine?.modelId || null;
+  if (!modelId) return null;
+  const match = Array.isArray(status?.models)
+    ? status.models.find((m) => m && m.id === modelId)
+    : null;
+  return match?.label || modelId;
+}
+
+function resolveAccel(status) {
+  const engine = status?.engine || {};
+  const spec = engine.speculative;
+  let accel = 'Off';
+  if (spec === 'dflash') {
+    const match = Array.isArray(status?.models)
+      ? status.models.find((m) => m && m.id === engine.modelId)
+      : null;
+    accel = match?.features?.dflashLabel || 'DFlash';
+  } else if (spec === 'mtp') {
+    accel = 'MTP';
+  }
+  const vision = engine.vision ? 'Vision' : null;
+  return vision ? `${accel} + ${vision}` : accel;
+}
+
+function classifyState(status) {
+  const paused = Boolean(status?.paused || status?.engine?.paused);
+  const state = status?.engine?.state || 'stopped';
+  if (paused) return 'paused';
+  if (state === 'ready') return 'ready';
+  if (state === 'starting') return 'starting';
+  if (state === 'error') return 'error';
+  return 'stopped';
+}
+
+function stateLabelFr(kind) {
+  switch (kind) {
+    case 'ready': return 'Prêt (GPU actif)';
+    case 'starting': return 'Chargement du modèle...';
+    case 'paused': return 'En pause (mode jeu)';
+    case 'stopped': return 'Arrêté (GPU libre)';
+    case 'error': return 'Erreur';
+    default: return 'Hors ligne';
+  }
+}
+
+function buildDetailsLines(status) {
+  const kind = classifyState(status);
+  const engine = status?.engine || {};
+  const gpu = status?.gpu || null;
+  const lines = [`État : ${stateLabelFr(kind)}`];
+
+  const modelLabel = resolveModelLabel(status);
+  if (modelLabel) lines.push(`Modèle : ${modelLabel}`);
+
+  const ctx = fmtCtx(engine.ctx);
+  if (ctx) lines.push(`Contexte : ${ctx} tokens`);
+
+  const engVram = fmtGb(engine.vramUsedMiB);
+  const gpuUsed = fmtGb(gpu?.vramUsedMiB);
+  const gpuTotal = fmtGb(gpu?.vramTotalMiB);
+  if (engVram && gpuUsed && gpuTotal) {
+    lines.push(`VRAM : ${engVram} (GPU ${gpuUsed} / ${gpuTotal})`);
+  } else if (engVram) {
+    lines.push(`VRAM moteur : ${engVram}`);
+  } else if (gpuUsed && gpuTotal) {
+    lines.push(`VRAM GPU : ${gpuUsed} / ${gpuTotal}`);
+  }
+
+  if (gpu?.name) lines.push(`GPU : ${gpu.name}`);
+
+  if (kind === 'ready' || kind === 'starting') {
+    lines.push(`Options : ${resolveAccel(status)}`);
+  }
+  if (typeof status?.callsInFlight === 'number' && status.callsInFlight > 0) {
+    lines.push(`Requêtes actives : ${status.callsInFlight}`);
+  }
+  if (engine.error) lines.push(`Erreur : ${engine.error}`);
+  if (status?.gatewayError) lines.push(`Passerelle : ${status.gatewayError}`);
+  return lines;
+}
+
+function renderWaybar(status, offlineError) {
+  if (offlineError) {
+    return JSON.stringify({
+      text: 'IA ✕ Off',
+      tooltip: `IA locale hors ligne (${BASE_URL})\n${offlineError}`,
+      class: 'offline',
+    });
+  }
+  const kind = classifyState(status);
+  const engVram = fmtGb(status?.engine?.vramUsedMiB);
+  let text;
+  if (kind === 'ready') {
+    text = engVram ? `IA ● ${engVram}` : 'IA ● Prêt';
+  } else if (kind === 'starting') {
+    text = 'IA ◐ Charg.';
+  } else if (kind === 'paused') {
+    text = 'IA ⏸ Pause';
+  } else if (kind === 'error') {
+    text = 'IA ! Err';
+  } else {
+    text = 'IA ○ Libre';
+  }
+  const tooltip = buildDetailsLines(status).join('\n');
+  return JSON.stringify({ text, tooltip, class: kind });
+}
+
+function renderSwiftbar(status, offlineError) {
+  const selfBin = path.resolve(process.argv[1] || 'ia-locale-ctl');
+  const lines = [];
+  if (offlineError) {
+    lines.push('IA ✕ | color=#9ca3af');
+    lines.push('---');
+    lines.push(`Passerelle hors ligne (${BASE_URL}) | color=#9ca3af`);
+    lines.push(`Détail : ${offlineError} | color=#9ca3af`);
+    lines.push('---');
+    lines.push('Actualiser | refresh=true');
+    return lines.join('\n');
+  }
+
+  const kind = classifyState(status);
+  const engVram = fmtGb(status?.engine?.vramUsedMiB);
+  if (kind === 'ready') {
+    lines.push(`${engVram ? `IA ● ${engVram}` : 'IA ● Prêt'} | color=#22c55e`);
+  } else if (kind === 'starting') {
+    lines.push('IA ◐ Charg. | color=#eab308');
+  } else if (kind === 'paused') {
+    lines.push('IA ⏸ Pause | color=#f97316');
+  } else if (kind === 'error') {
+    lines.push('IA ! Erreur | color=#ef4444');
+  } else {
+    lines.push('IA ○ Libre | color=#9ca3af');
+  }
+
+  lines.push('---');
+  for (const detail of buildDetailsLines(status)) {
+    lines.push(`${detail.replace(/\|/g, '/')} | color=#e5e7eb`);
+  }
+  lines.push('---');
+  if (kind === 'ready' || kind === 'starting') {
+    lines.push(`Libérer le GPU (Stop) | bash="${selfBin}" param1=stop terminal=false refresh=true`);
+  } else {
+    lines.push(`Démarrer le modèle | bash="${selfBin}" param1=start terminal=false refresh=true`);
+  }
+  if (kind === 'paused') {
+    lines.push(`Reprendre (quitter mode jeu) | bash="${selfBin}" param1=resume terminal=false refresh=true`);
+  } else {
+    lines.push(`Mode jeu (Pause) | bash="${selfBin}" param1=pause terminal=false refresh=true`);
+  }
+  lines.push('---');
+  lines.push('Actualiser | refresh=true');
+  return lines.join('\n');
+}
+
+function printHelp() {
+  console.log(`Usage : ia-locale-ctl [commande | option]
+
+Commandes :
+  status       Affiche l'état complet (modèle, VRAM, contexte, DFlash/Vision) [défaut]
+  start        Reprend si en pause puis charge le modèle sur le GPU
+  stop         Décharge le modèle et libère la VRAM
+  pause        Active le mode jeu (décharge le GPU et bloque le réveil automatique)
+  resume       Désactive le mode jeu (réautorise le réveil automatique)
+
+Formats d'intégration :
+  --waybar     Sortie JSON sur une ligne { text, tooltip, class } pour Waybar (Linux)
+  --swiftbar   Sortie menu pour SwiftBar / xbar (macOS) avec actions 1-clic
+  --json       Sortie JSON brute de GET /capet/status
+  --help, -h   Affiche cette aide
+
+Variables d'environnement :
+  CAPET_GATEWAY_URL   URL de la passerelle (défaut : http://127.0.0.1:8190)`);
+}
+
+async function main() {
+  const arg = process.argv[2] || 'status';
+
+  if (arg === '--help' || arg === '-h' || arg === 'help') {
+    printHelp();
+    return;
+  }
+
+  if (arg === '--waybar') {
+    try {
+      const res = await requestJson('GET', '/capet/status', undefined, 3000);
+      if (res.statusCode !== 200) throw new Error(res.data?.error || `HTTP ${res.statusCode}`);
+      console.log(renderWaybar(res.data, null));
+    } catch (err) {
+      console.log(renderWaybar(null, err.message));
+    }
+    return;
+  }
+
+  if (arg === '--swiftbar') {
+    try {
+      const res = await requestJson('GET', '/capet/status', undefined, 3000);
+      if (res.statusCode !== 200) throw new Error(res.data?.error || `HTTP ${res.statusCode}`);
+      console.log(renderSwiftbar(res.data, null));
+    } catch (err) {
+      console.log(renderSwiftbar(null, err.message));
+    }
+    return;
+  }
+
+  if (arg === '--json') {
+    try {
+      const res = await requestJson('GET', '/capet/status', undefined, 5000);
+      console.log(JSON.stringify(res.data, null, 2));
+      if (res.statusCode !== 200) process.exit(1);
+    } catch (err) {
+      console.log(JSON.stringify({ offline: true, error: err.message }));
+      process.exit(1);
+    }
+    return;
+  }
+
+  if (arg === 'status') {
+    try {
+      const res = await requestJson('GET', '/capet/status', undefined, 5000);
+      if (res.statusCode !== 200) {
+        console.error(`[ia-locale] Erreur HTTP ${res.statusCode} : ${res.data?.error || res.text}`);
+        process.exit(1);
+      }
+      for (const line of buildDetailsLines(res.data)) {
+        console.log(line);
+      }
+    } catch (err) {
+      console.log(`État : Hors ligne (${BASE_URL})`);
+      console.log(`Détail : ${err.message}`);
+      process.exit(1);
+    }
+    return;
+  }
+
+  if (arg === 'stop') {
+    const res = await requestJson('POST', '/capet/stop', {}, 25000);
+    if (res.statusCode !== 200) {
+      throw new Error(res.data?.error || `HTTP ${res.statusCode}`);
+    }
+    console.log('[OK] Modèle déchargé : VRAM libérée.');
+    return;
+  }
+
+  if (arg === 'pause') {
+    const res = await requestJson('POST', '/capet/pause', {}, 25000);
+    if (res.statusCode !== 200) {
+      throw new Error(res.data?.error || `HTTP ${res.statusCode}`);
+    }
+    console.log('[OK] Mode jeu activé : GPU libéré et réveil automatique bloqué.');
+    return;
+  }
+
+  if (arg === 'resume') {
+    const res = await requestJson('POST', '/capet/resume', {}, 10000);
+    if (res.statusCode !== 200) {
+      throw new Error(res.data?.error || `HTTP ${res.statusCode}`);
+    }
+    console.log('[OK] Mode jeu désactivé : réveil automatique réactivé.');
+    return;
+  }
+
+  if (arg === 'start') {
+    // Resume first if gateway supports pause/resume; ignore "Route inconnue" on older gateways.
+    try {
+      const resResume = await requestJson('POST', '/capet/resume', {}, 5000);
+      if (resResume.statusCode !== 200 && !/route inconnue/i.test(String(resResume.data?.error || ''))) {
+        throw new Error(resResume.data?.error || `HTTP ${resResume.statusCode}`);
+      }
+    } catch (err) {
+      if (err && /ECONNREFUSED|ETIMEDOUT|ENOTFOUND/.test(String(err.code || err.message))) {
+        throw err;
+      }
+    }
+    const resApply = await requestJson('POST', '/capet/apply', {}, 120000);
+    if (resApply.statusCode !== 200) {
+      throw new Error(resApply.data?.error || `HTTP ${resApply.statusCode}`);
+    }
+    const state = resApply.data?.state || 'ready';
+    const modelId = resApply.data?.modelId || '';
+    console.log(`[OK] Moteur ${state}${modelId ? ` (${modelId})` : ''}.`);
+    return;
+  }
+
+  console.error(`[ia-locale] Commande inconnue : ${arg}`);
+  printHelp();
+  process.exit(2);
+}
+
+main().catch((err) => {
+  console.error(`[ia-locale] ${err instanceof Error ? err.message : String(err)}`);
+  process.exit(1);
+});

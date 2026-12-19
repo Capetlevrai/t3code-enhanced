@@ -17,6 +17,10 @@
     Nom affiche dans T3 Code (defaut : IA locale). Applique seulement a la creation.
 .PARAMETER Force
     Ecrit settings.json meme si T3 Code est ouvert.
+.PARAMETER NoPill
+    Ignore la compilation du compagnon de barre de titre.
+.PARAMETER AutoStartPill
+    Lance le compagnon a chaque ouverture de session Windows (HKCU Run).
 .PARAMETER Remove
     Retire l'instance "ia-locale" et ses favoris de settings.json. Ne supprime pas les modeles.
 #>
@@ -25,6 +29,8 @@ param(
     [string]$InstanceId = "ia-locale",
     [string]$DisplayName = "IA locale",
     [switch]$Force,
+    [switch]$NoPill,
+    [switch]$AutoStartPill,
     [switch]$Remove
 )
 
@@ -63,7 +69,8 @@ function Write-FileAtomic([string]$Path, [string]$Content, [string]$Backup) {
         [System.IO.File]::WriteAllText($tmp, $Content, $utf8NoBom)
         if (Test-Path -LiteralPath $Path) {
             if ([string]::IsNullOrEmpty($Backup)) {
-                [System.IO.File]::Replace($tmp, $Path, $null)
+                [System.IO.File]::Copy($tmp, $Path, $true)
+                Remove-Item -LiteralPath $tmp -Force -ErrorAction SilentlyContinue
             } else {
                 [System.IO.File]::Replace($tmp, $Path, $Backup)
             }
@@ -114,6 +121,39 @@ function Test-IsIaLocaleInstance($Instance) {
     if ($null -eq $cfg -or $null -eq $cfg.Value) { return $false }
     $bp = $cfg.Value.PSObject.Properties["binaryPath"]
     return ($null -ne $bp -and (Test-IsIaLocaleLauncher ([string]$bp.Value)))
+}
+
+function Install-IaLocalePill {
+    $framework = Join-Path $env:WINDIR "Microsoft.NET\Framework64\v4.0.30319"
+    $compiler = Join-Path $framework "csc.exe"
+    $source = Join-Path $PSScriptRoot "ia-locale\ia-locale-pill.cs"
+    $pillDir = Join-Path $defaultHome "t3code-omp"
+    $exe = Join-Path $pillDir "ia-locale-pill.exe"
+    New-Item -ItemType Directory -Force -Path $pillDir | Out-Null
+    $tmp = Join-Path $pillDir ("pill-" + [guid]::NewGuid().ToString("N") + ".exe")
+    $refs = @("PresentationFramework", "PresentationCore", "WindowsBase", "System.Xaml",
+              "System.Net.Http", "System.Web.Extensions", "System.Windows.Forms", "System.Drawing")
+    $argsCsc = @("/nologo", "/target:winexe", "/optimize+", "/warn:4", "/warnaserror+",
+                 "/codepage:65001", "/lib:$framework\WPF", "/out:$tmp")
+    $argsCsc += @($refs | ForEach-Object { "/reference:$_.dll" })
+    try {
+        & $compiler @argsCsc $source
+        if ($LASTEXITCODE -ne 0) { throw "Compilation de ia-locale-pill.exe impossible (code $LASTEXITCODE)." }
+        if (Test-Path -LiteralPath $exe) {
+            [IO.File]::Replace($tmp, $exe, "$tmp.bak")
+            Remove-Item -LiteralPath "$tmp.bak" -Force
+        } else {
+            [IO.File]::Move($tmp, $exe)
+        }
+        Write-Host "[OK] Compagnon compile : $exe" -ForegroundColor Green
+        if ($AutoStartPill) {
+            $runKey = "HKCU:\Software\Microsoft\Windows\CurrentVersion\Run"
+            if (-not (Test-Path -LiteralPath $runKey)) { New-Item -Path $runKey -Force | Out-Null }
+            New-ItemProperty -Path $runKey -Name "CapetLocal_T3Code_Pill" -Value ('"' + $exe + '"') -PropertyType String -Force | Out-Null
+        }
+    } finally {
+        if (Test-Path -LiteralPath $tmp) { Remove-Item -LiteralPath $tmp -Force }
+    }
 }
 
 # ---------------------------------------------------------------- 1. Install hook, launcher & models.yml
@@ -316,6 +356,14 @@ if (-not $Remove) {
         }
     }
     Write-Host "[OK] models.yml genere ($($modelsList.Count) modele(s) : $($installedModelIds -join ', '))" -ForegroundColor Green
+}
+
+if (-not $Remove -and -not $NoPill) {
+    try { Install-IaLocalePill }
+    catch {
+        if ($AutoStartPill) { throw }
+        Write-Warning "Compagnon IA locale ignore : $_"
+    }
 }
 
 # ---------------------------------------------------------------- 2. Update T3 Code settings.json
