@@ -387,7 +387,7 @@ internal sealed class Pill : Application
         switch (state)
         {
             case "ready": label = "Prêt"; dot = "#22C55E"; text = "#D4D4D8"; accent = "#4ADE80"; break;
-            case "starting": label = "Chargement…"; dot = "#F59E0B"; text = accent = "#FBBF24"; break;
+            case "starting": label = "Chargement du modèle local"; dot = "#F59E0B"; text = accent = "#FBBF24"; break;
             case "stopped": label = "Arrêté"; dot = "#52525B"; text = accent = "#A1A1AA"; break;
             case "paused": label = "En pause"; dot = "#EF4444"; text = accent = "#F87171"; break;
             case "offline": label = "Hors ligne"; dot = "#52525B"; text = "#71717A"; accent = "#A1A1AA"; break;

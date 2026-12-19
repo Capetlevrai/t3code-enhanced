@@ -103,7 +103,7 @@ function classifyState(status) {
 function stateLabelFr(kind) {
   switch (kind) {
     case 'ready': return 'Prêt (GPU actif)';
-    case 'starting': return 'Chargement du modèle...';
+    case 'starting': return 'Chargement du modèle local';
     case 'paused': return 'En pause (mode jeu)';
     case 'stopped': return 'Arrêté (GPU libre)';
     case 'error': return 'Erreur';
