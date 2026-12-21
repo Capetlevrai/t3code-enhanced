@@ -278,6 +278,14 @@ if (-not $Remove) {
             defaultLevel  = "medium"
         },
         @{
+            id            = "mistral5-nemochonk-95b-ortaria-24"
+            name          = "Mistral 5 Turbo (Ortaria 128K) $emDash 24 Go"
+            file          = "NemoChonk-Nano-95B-Q3K-GPTQ-Ortaria.gguf"
+            contextWindow = 131072
+            efforts       = @("low", "high", "max")
+            defaultLevel  = "high"
+        },
+        @{
             id            = "mistral5-nemochonk-95b-24-q3km"
             name          = "Mistral 5 (NemoChonk 95B-A7B) $emDash 24 Go"
             file          = "NemoChonk-Nano-95B-A7B-Preview-Q3_K_M.gguf"
@@ -301,7 +309,8 @@ if (-not $Remove) {
     $modelsList = New-Object System.Collections.ArrayList
     foreach ($entry in $catalog) {
         $modelFile = Join-Path $modelsDir $entry.file
-        if (Test-Path -LiteralPath $modelFile) {
+        $hasPointer = (Test-Path -LiteralPath "$modelFile.path") -and (Test-Path -LiteralPath ([System.IO.File]::ReadAllText("$modelFile.path").Trim()))
+        if ((Test-Path -LiteralPath $modelFile) -or $hasPointer) {
             $installedModelIds += $entry.id
             $item = [ordered]@{
                 id                = $entry.id
