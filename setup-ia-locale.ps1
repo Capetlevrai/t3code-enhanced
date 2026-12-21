@@ -279,12 +279,11 @@ if (-not $Remove) {
         },
         @{
             id            = "mistral5-nemochonk-95b-ortaria-24"
-            name          = "Mistral 5 Turbo (Ortaria 128K) $emDash 24 Go"
+            name          = "Mistral 5 Turbo (Ortaria 128K + Vision) $emDash 24 Go"
             file          = "NemoChonk-Nano-95B-Q3K-GPTQ-Ortaria.gguf"
             contextWindow = 131072
             efforts       = @("low", "high", "max")
             defaultLevel  = "high"
-            textOnly      = $true
             requiresOrtaria = $true
         },
         @{
@@ -308,7 +307,7 @@ if (-not $Remove) {
         requiresReasoningContentForToolCalls = $true
     }
 
-    $ortariaDir = Join-Path (Join-Path $capetLocalHome "runtime") "ortaria-win-v1"
+    $ortariaDir = Join-Path (Join-Path $capetLocalHome "runtime") "ortaria-win-v2"
     $hasOrtariaRuntime = (
         (Test-Path -LiteralPath (Join-Path $ortariaDir "ds4-server.exe")) -and
         (Test-Path -LiteralPath (Join-Path $ortariaDir "cublas64_13.dll")) -and
