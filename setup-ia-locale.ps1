@@ -281,6 +281,7 @@ if (-not $Remove) {
             id            = "mistral5-nemochonk-95b-ortaria-24"
             name          = "Mistral 5 Turbo (Ortaria 128K + Vision) $emDash 24 Go"
             file          = "NemoChonk-Nano-95B-Q3K-GPTQ-Ortaria.gguf"
+            visionFile    = "mistral5-nano-vision-q8_0-Ortaria.gguf"
             contextWindow = 131072
             efforts       = @("low", "high", "max")
             defaultLevel  = "high"
@@ -324,7 +325,15 @@ if (-not $Remove) {
             $installedModelIds += $entry.id
             $inputModalities = New-Object System.Collections.ArrayList
             [void]$inputModalities.Add("text")
-            if (-not $entry.textOnly) { [void]$inputModalities.Add("image") }
+            $hasVision = $true
+            if ($entry.textOnly) {
+                $hasVision = $false
+            } elseif ($entry.visionFile) {
+                $vFile = Join-Path $modelsDir $entry.visionFile
+                $hasVPtr = (Test-Path -LiteralPath "$vFile.path") -and (Test-Path -LiteralPath ([System.IO.File]::ReadAllText("$vFile.path").Trim()))
+                $hasVision = (Test-Path -LiteralPath $vFile) -or $hasVPtr
+            }
+            if ($hasVision) { [void]$inputModalities.Add("image") }
             $item = [ordered]@{
                 id                = $entry.id
                 name              = $entry.name
