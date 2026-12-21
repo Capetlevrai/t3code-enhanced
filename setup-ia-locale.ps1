@@ -284,6 +284,8 @@ if (-not $Remove) {
             contextWindow = 131072
             efforts       = @("low", "high", "max")
             defaultLevel  = "high"
+            textOnly      = $true
+            requiresOrtaria = $true
         },
         @{
             id            = "mistral5-nemochonk-95b-24-q3km"
@@ -306,17 +308,29 @@ if (-not $Remove) {
         requiresReasoningContentForToolCalls = $true
     }
 
+    $ortariaDir = Join-Path (Join-Path $capetLocalHome "runtime") "ortaria-win-v1"
+    $hasOrtariaRuntime = (
+        (Test-Path -LiteralPath (Join-Path $ortariaDir "ds4-server.exe")) -and
+        (Test-Path -LiteralPath (Join-Path $ortariaDir "cublas64_13.dll")) -and
+        (Test-Path -LiteralPath (Join-Path $ortariaDir "cublasLt64_13.dll")) -and
+        (Test-Path -LiteralPath (Join-Path $ortariaDir "assets\hotlist.txt"))
+    )
+
     $modelsList = New-Object System.Collections.ArrayList
     foreach ($entry in $catalog) {
+        if ($entry.requiresOrtaria -and -not $hasOrtariaRuntime) { continue }
         $modelFile = Join-Path $modelsDir $entry.file
         $hasPointer = (Test-Path -LiteralPath "$modelFile.path") -and (Test-Path -LiteralPath ([System.IO.File]::ReadAllText("$modelFile.path").Trim()))
         if ((Test-Path -LiteralPath $modelFile) -or $hasPointer) {
             $installedModelIds += $entry.id
+            $inputModalities = New-Object System.Collections.ArrayList
+            [void]$inputModalities.Add("text")
+            if (-not $entry.textOnly) { [void]$inputModalities.Add("image") }
             $item = [ordered]@{
                 id                = $entry.id
                 name              = $entry.name
                 reasoning         = $true
-                input             = @("text", "image")
+                input             = $inputModalities
                 imageInputDecoder = "stb"
                 contextWindow     = $entry.contextWindow
                 maxTokens         = 16384
