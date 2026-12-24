@@ -113,3 +113,4 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .\remove-defender-exclusions
 - [`oh-my-pi/`](oh-my-pi/) — Managed lean profile files (`eco.yml` + `slim-t3.ts`) installed by `setup-oh-my-pi.ps1`
 - [`improve-handoff.ps1`](improve-handoff.ps1) — Max handoff excerpt (`T3CODE_CONTEXT_HANDOFF_TOKEN_CAP=64000`), re-read rule in each agent's global instructions, `/recap` command (`-Undo`)
 - [`docs/PROVIDERS.md`](docs/PROVIDERS.md) — OpenCode v2, handoff, Oh My Pi (lean profile internals, traps and fixes), and multiple ChatGPT / Codex accounts on Windows (shadow home setup & traps)
+- [`docs/COMPTES-CHATGPT.md`](docs/COMPTES-CHATGPT.md) — (français) deux comptes ChatGPT / Codex : conflit et corruption SQLite, correction `sqlite_home`, tests et restauration

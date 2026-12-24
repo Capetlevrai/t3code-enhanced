@@ -237,6 +237,16 @@ $env:CODEX_HOME="$env:USERPROFILE\.codex_account2"; codex login
 Remove-Item -Force "$env:USERPROFILE\.codex_account2\auth.json.lock" -ErrorAction SilentlyContinue
 ```
 
+#### 3b. Give both accounts one real SQLite folder (prevents database corruption)
+
+T3 Code symlinks Codex's `*.sqlite` files into the shadow home, but SQLite creates `-wal`/`-shm` next to the path it opened. Two accounts then use two different journals for the same database. Quit Codex and T3 Code, move the existing `*_N.sqlite*` files from `~\.codex` to `~\.codex-sqlite`, and add this line to `~\.codex\config.toml`, above the first `[section]`:
+
+```toml
+sqlite_home = "C:/Users/<you>/.codex-sqlite"
+```
+
+Full diagnosis, tests and rollback (in French): [COMPTES-CHATGPT.md](COMPTES-CHATGPT.md).
+
 #### 4. Add the second Codex instance in T3 Code
 
 Either add it in **Settings → Providers → `+` → Codex → Configure manually** with:
@@ -330,6 +340,8 @@ If you cannot or do not want to enable Windows Developer Mode, leave `shadowHome
 4. **Clicking Refresh does not clear `Driver 'codex' failed to create instance`.** T3 Code's **Refresh** button only re-probes already-created live instances, not instances that failed creation at startup. Toggle the instance's blue enable switch off and back on, or restart T3 Code.
 
 5. **Mid-thread switching does not offer the 2nd Codex instance.** Both instances must resolve to the exact same `CODEX_HOME` path. If the original `Codex` instance still has an empty **CODEX_HOME path**, set it explicitly to `C:\Users\<you>\.codex` in **Settings → Providers** and restart T3 Code.
+
+6. **`Cannot create Codex shadow home entry '<name>.sqlite-shm'` (or `-wal`), or `database disk image is malformed`.** Both accounts opened the same database through different paths. Deleting the files only hides the problem until next time: apply step 3b, and see [COMPTES-CHATGPT.md](COMPTES-CHATGPT.md) before touching a damaged database.
 
 ## Troubleshooting
 
