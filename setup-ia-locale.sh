@@ -107,9 +107,10 @@ if [ "$REMOVE" -eq 0 ]; then
   SRC_HOOK="$SRC_DIR/ia-locale-hook.cjs"
   SRC_LAUNCHER="$SRC_DIR/ia-locale-t3"
   SRC_CTL="$SRC_DIR/ia-locale-ctl"
+  SRC_ADVICE="$SRC_DIR/raisonnement.js"
 
-  if [ ! -f "$SRC_HOOK" ] || [ ! -f "$SRC_LAUNCHER" ] || [ ! -f "$SRC_CTL" ]; then
-    echo "Erreur : fichiers IA locale introuvables dans $SRC_DIR (ia-locale-hook.cjs, ia-locale-t3, ia-locale-ctl requis)." >&2
+  if [ ! -f "$SRC_HOOK" ] || [ ! -f "$SRC_LAUNCHER" ] || [ ! -f "$SRC_CTL" ] || [ ! -f "$SRC_ADVICE" ]; then
+    echo "Erreur : fichiers IA locale introuvables dans $SRC_DIR (ia-locale-hook.cjs, ia-locale-t3, ia-locale-ctl, raisonnement.js requis)." >&2
     exit 1
   fi
 
@@ -146,6 +147,9 @@ if [ "$REMOVE" -eq 0 ]; then
   copy_if_changed "$SRC_HOOK" "$AGENT_DIR/ia-locale-hook.cjs"
   copy_if_changed "$SRC_LAUNCHER" "$LAUNCHER_PATH"
   copy_if_changed "$SRC_CTL" "$CTL_PATH"
+  # Oh My Pi charge tout seul les extensions .js et .ts de ce dossier.
+  mkdir -p "$AGENT_DIR/extensions"
+  copy_if_changed "$SRC_ADVICE" "$AGENT_DIR/extensions/raisonnement.js"
   chmod +x "$LAUNCHER_PATH" "$CTL_PATH"
 
   # Symlink ia-locale-ctl into ~/.local/bin if available or creatable.
@@ -247,7 +251,7 @@ if (!isRemove) {
       file: 'Muse-Glimmer-1.5-30B-UD-Q4_K_XL.gguf',
       contextWindow: 131072,
       efforts: ['low', 'medium', 'high', 'xhigh'],
-      defaultLevel: 'medium',
+      defaultLevel: 'high',
     },
     {
       id: 'muse-glimmer-1.5-30b-uncensored-24',
@@ -255,7 +259,7 @@ if (!isRemove) {
       file: 'Muse-Glimmer-1.5-30B-Uncensored-Q4_K_M.gguf',
       contextWindow: 131072,
       efforts: ['low', 'medium', 'high', 'xhigh'],
-      defaultLevel: 'medium',
+      defaultLevel: 'high',
     },
     {
       id: 'muse-glimmer-1.5-30b-16',
@@ -263,7 +267,7 @@ if (!isRemove) {
       file: 'Muse-Glimmer-1.5-30B-UD-IQ3_XXS.gguf',
       contextWindow: 32768,
       efforts: ['low', 'medium', 'high', 'xhigh'],
-      defaultLevel: 'medium',
+      defaultLevel: 'high',
     },
     {
       id: 'muse-glimmer-1.5-30b-uncensored-16',
@@ -271,7 +275,7 @@ if (!isRemove) {
       file: 'Muse-Glimmer-1.5-30B-Uncensored-IQ3_XXS.gguf',
       contextWindow: 32768,
       efforts: ['low', 'medium', 'high', 'xhigh'],
-      defaultLevel: 'medium',
+      defaultLevel: 'high',
     },
     {
       id: 'qwen4-35b-a3b-24',

@@ -162,8 +162,9 @@ if (-not $Remove) {
     $srcDir = Join-Path $PSScriptRoot "ia-locale"
     $srcHook = Join-Path $srcDir "ia-locale-hook.cjs"
     $srcCmd = Join-Path $srcDir "ia-locale-t3.cmd"
-    if (-not (Test-Path -LiteralPath $srcHook) -or -not (Test-Path -LiteralPath $srcCmd)) {
-        throw "Fichiers IA locale introuvables dans $srcDir (ia-locale-hook.cjs et ia-locale-t3.cmd requis)."
+    $srcAdvice = Join-Path $srcDir "raisonnement.js"
+    if (-not (Test-Path -LiteralPath $srcHook) -or -not (Test-Path -LiteralPath $srcCmd) -or -not (Test-Path -LiteralPath $srcAdvice)) {
+        throw "Fichiers IA locale introuvables dans $srcDir (ia-locale-hook.cjs, ia-locale-t3.cmd et raisonnement.js requis)."
     }
 
     $ompT3Bin = Join-Path $env:APPDATA "npm\node_modules\omp-t3\bin\omp-t3"
@@ -175,7 +176,10 @@ if (-not $Remove) {
 
     $destHook = Join-Path $agentDir "ia-locale-hook.cjs"
     $destCmd = $launcherCmd
-    foreach ($pair in @(@($srcHook, $destHook), @($srcCmd, $destCmd))) {
+    # Oh My Pi charge tout seul les extensions de ce dossier.
+    $destAdvice = Join-Path $agentDir "extensions\raisonnement.js"
+    New-Item -ItemType Directory -Force -Path (Split-Path -Parent $destAdvice) | Out-Null
+    foreach ($pair in @(@($srcHook, $destHook), @($srcCmd, $destCmd), @($srcAdvice, $destAdvice))) {
         $want = [System.IO.File]::ReadAllText($pair[0], $utf8NoBom)
         $cur = if (Test-Path -LiteralPath $pair[1]) { [System.IO.File]::ReadAllText($pair[1], $utf8NoBom) } else { $null }
         if ($cur -cne $want) {
@@ -195,7 +199,7 @@ if (-not $Remove) {
             file          = "Muse-Glimmer-1.5-30B-UD-Q4_K_XL.gguf"
             contextWindow = 131072
             efforts       = @("low", "medium", "high", "xhigh")
-            defaultLevel  = "medium"
+            defaultLevel  = "high"
         },
         @{
             id            = "muse-glimmer-1.5-30b-uncensored-24"
@@ -203,7 +207,7 @@ if (-not $Remove) {
             file          = "Muse-Glimmer-1.5-30B-Uncensored-Q4_K_M.gguf"
             contextWindow = 131072
             efforts       = @("low", "medium", "high", "xhigh")
-            defaultLevel  = "medium"
+            defaultLevel  = "high"
         },
         @{
             id            = "muse-glimmer-1.5-30b-16"
@@ -211,7 +215,7 @@ if (-not $Remove) {
             file          = "Muse-Glimmer-1.5-30B-UD-IQ3_XXS.gguf"
             contextWindow = 32768
             efforts       = @("low", "medium", "high", "xhigh")
-            defaultLevel  = "medium"
+            defaultLevel  = "high"
         },
         @{
             id            = "muse-glimmer-1.5-30b-uncensored-16"
@@ -219,7 +223,7 @@ if (-not $Remove) {
             file          = "Muse-Glimmer-1.5-30B-Uncensored-IQ3_XXS.gguf"
             contextWindow = 32768
             efforts       = @("low", "medium", "high", "xhigh")
-            defaultLevel  = "medium"
+            defaultLevel  = "high"
         },
         @{
             id            = "qwen4-35b-a3b-24"
