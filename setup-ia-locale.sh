@@ -498,7 +498,8 @@ if (isRemove) {
 
   const ecoPath = path.join(leanDir, 'eco.yml');
   const slimPath = path.join(leanDir, 'slim-t3.ts');
-  let launchArgs = '--no-lsp --tools read,bash,edit,write,grep,glob,web_search,ask';
+  // No `ask`: since omp 19.1 it sends an HTML form that T3 Code ignores, so the turn would hang forever.
+  let launchArgs = '--no-lsp --tools read,bash,edit,write,grep,glob,web_search';
   if (fs.existsSync(ecoPath) && fs.existsSync(slimPath)) {
     launchArgs = `${launchArgs} --config ${formatLaunchPath(ecoPath)} --extension ${formatLaunchPath(slimPath)}`;
   }

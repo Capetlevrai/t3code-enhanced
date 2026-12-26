@@ -2,7 +2,7 @@
 
 Field notes from setting these up on T3 Code 0.1.11 (Windows 11). Each item is a trap that cost time; the fix is listed with how to check it.
 
-Tested versions: T3 Code 0.1.11, Codex CLI 0.177.3, OpenCode 2.3.2, omp 19.1.0 (Bun package), omp-t3 1.5.0, Bun 1.4.5, Node 24.
+Tested versions: T3 Code 0.1.11, Codex CLI 0.177.3, OpenCode 2.3.2, omp 19.1.0 (Bun package), omp-t3 1.5.0, Bun 1.4.5, Node 24. The Oh My Pi setup was re-tested on 2026-12-27 with T3 Code 0.1.17, omp 19.1.1 (standalone) and omp-t3 1.8.0.
 
 ## 1. OpenCode: move to v2
 
@@ -75,7 +75,7 @@ By default, running `omp-t3` inside T3 Code with an OpenAI-compatible provider (
 
 `setup-oh-my-pi.ps1` installs two managed files into `%LOCALAPPDATA%\t3code-enhanced\oh-my-pi\` (`eco.yml` and `slim-t3.ts`) and wires them through `config.launchArgs` (using forward slashes and `--extension` so T3 Code's `resolvePiLaunchArgs` accepts them cleanly):
 
-- **Kept `omp` tools (8):** `read`, `bash`, `edit` (hashline), `write`, `grep`, `glob`, `web_search` (+ keyless `fetch`), `ask`. Passing `--tools` explicitly also skips `omp-t3`'s startup validation probe.
+- **Kept `omp` tools (7):** `read`, `bash`, `edit` (hashline), `write`, `grep`, `glob`, `web_search` (+ keyless `fetch`). `ask` is left out on purpose: since omp 19.1 it sends one HTML form that T3 Code ignores, so the turn never ends; the model asks in plain text instead. Passing `--tools` explicitly also skips `omp-t3`'s startup validation probe.
 - **Disabled via `eco.yml`:** `lsp`, `debug`, `astEdit`, `browser`, `eval`, `find`, `todo`, `providers.cacheWarming`, `telemetry.otlpExportEnabled`, `dev.autoqa`; `defaultThinkingLevel` set to `low`.
 - **Kept T3 Code MCP tools (15 via `slim-t3.ts`):**
   - Threads & Context Handoff: `t3_thread_read`, `t3_thread_list`, `t3_thread_search`, `t3_thread_send`, `t3_thread_launch`, `t3_thread_wait`
@@ -136,7 +136,7 @@ By default, running `omp-t3` inside T3 Code with an OpenAI-compatible provider (
    - the Bun package needs **Bun >= 1.4.4**: omp 19.x exits with `Bun runtime must be >= 1.4.4` on older Bun (`bun upgrade`). A failed global install can also leave `omp` pointing at a missing `dist/cli.js`: reinstall with `bun install -g @oh-my-pi/pi-coding-agent`.
    - Bun is only installed or upgraded by the script when omp is missing or broken.
 
-3. **omp-t3 can file GitHub issues as you.** When it detects a protocol drift, it runs `gh issue create` on its own repo with your logged-in `gh` (at most once a day per drift). It has no switch to turn that off. `setup-oh-my-pi.ps1` patches the default in `src/doctor.js` so this only happens with `OMPT3_FILE_ISSUES=1`. It only trusts omp-t3 versions whose issue-filing code was audited (1.5.0 today): for any other version, or if the patch or its checks fail, it switches off existing Oh My Pi instances and stops. **Don't `npm update -g omp-t3` blindly:** a newer version is refused until it is audited (or until you read its code and pass `-AllowUnverifiedOmpT3`); go back with `-OmpT3Version 1.5.0`.
+3. **omp-t3 can file GitHub issues as you.** When it detects a protocol drift, it runs `gh issue create` on its own repo with your logged-in `gh` (at most once a day per drift). omp-t3 1.8.0 added an off switch (`OMPT3_ISSUES=0`), but filing is still on by default. `setup-oh-my-pi.ps1` patches the default in `src/doctor.js` so this only happens with `OMPT3_FILE_ISSUES=1`. It only trusts omp-t3 versions whose issue-filing code was audited (1.5.0 and 1.8.0 today): for any other version, or if the patch or its checks fail, it switches off existing Oh My Pi instances and stops. **Don't `npm update -g omp-t3` blindly:** a newer version is refused until it is audited (or until you read its code and pass `-AllowUnverifiedOmpT3`); go back with `-OmpT3Version 1.8.0`. An installed 1.5.0 is kept on a plain re-run: upgrade it with `-OmpT3Version 1.8.0`.
 
 4. **omp-t3 defaults change omp's behavior.** It removes omp's native `task` subagents and tells the model to delegate through T3's `delegate_task`. Delegated models must be on a built-in allowlist (`glm-5.3-flash`, `gemini-3.8-flash`, `deepseek-v4.1-flash` only) and off a denylist (`gpt-*sol*`, `*opus*`, `glm-5.3`, `glm-5.3:*`). To restore stock omp, add to the instance in `settings.json`:
 
