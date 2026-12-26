@@ -12,7 +12,7 @@
          votre `gh` connecte pour publier une issue publique en votre nom) en patchant la valeur par
          defaut de src/doctor.js. Seules les versions d'omp-t3 auditees ($AuditedOmpT3) sont acceptees.
          Sans verification complete, le script desactive les instances Oh My Pi existantes et s'arrete.
-         Ne faites pas `npm update -g omp-t3` a l'aveugle : revenez avec -OmpT3Version 1.5.0.
+         Ne faites pas `npm update -g omp-t3` a l'aveugle : revenez avec -OmpT3Version 1.8.0.
       4. Lance `omp-t3 --check` avec le lanceur du meme prefixe npm que le paquet patche.
       5. Installe le profil leger par defaut (eco.yml + slim-t3.ts dans %LOCALAPPDATA%\t3code-enhanced\oh-my-pi)
          qui garde les outils essentiels (fichiers, terminal, recherche web gratuite, handoff, delegation,
@@ -29,8 +29,9 @@
 .PARAMETER Favorites
     Modeles a mettre en favoris, au format <fournisseur omp>/<id modele> (voir `omp models ls`).
 .PARAMETER OmpT3Version
-    Version de omp-t3 a installer quand il est absent (defaut : 1.5.0, testee avec omp 19.1.0 et
-    T3 Code 0.1.11). Donnee explicitement, elle est installee meme si une autre version est presente.
+    Version de omp-t3 a installer quand il est absent (defaut : 1.8.0, testee avec omp 19.1.1 et
+    T3 Code 0.1.17). Donnee explicitement, elle est installee meme si une autre version est presente :
+    pour passer de 1.5.0 a 1.8.0, relancez avec -OmpT3Version 1.8.0.
 .PARAMETER Full
     Desactive le profil leger par defaut : retire nos launchArgs geres pour revenir a tous les outils
     omp + tous les ~70 outils MCP de T3 Code.
@@ -55,7 +56,7 @@ param(
     [string]$InstanceId = "ohmypi",
     [string]$DisplayName = "Oh My Pi",
     [string[]]$Favorites = @(),
-    [string]$OmpT3Version = "1.5.0",
+    [string]$OmpT3Version = "1.8.0",
     [switch]$Full,
     [string]$KeepMcpTools,
     [switch]$SkipInstall,
@@ -74,11 +75,20 @@ $MinOmp = [version]"19.0.0"   # setup tested with omp 19.1.0 (Bun package and st
 $VerifyError = $null
 # omp-t3 versions whose whole issue-filing path was read and checked. Another version may add a new way
 # to file issues that no pattern check can see: it is refused unless -AllowUnverifiedOmpT3.
-$AuditedOmpT3 = @("1.5.0")
+$AuditedOmpT3 = @("1.5.0", "1.8.0")   # last one = version recommended in error messages
 $MaxJsonDepth = 30  # ConvertTo-Json -Depth 32 below; deeper settings would be stringified silently
 # Single default for every ContractDoctor (src/doctor.js); call sites that pass nothing get "off".
-$PatchOld = "this.issuesEnabled = options.issuesEnabled !== false;"
-$PatchNew = "this.issuesEnabled = options.issuesEnabled === true || (options.issuesEnabled !== false && process.env.OMPT3_FILE_ISSUES === '1');"
+# The line differs between audited versions: one Old/New pair each.
+$IssuePatches = @(
+    @{  # 1.5.0
+        Old = "this.issuesEnabled = options.issuesEnabled !== false;"
+        New = "this.issuesEnabled = options.issuesEnabled === true || (options.issuesEnabled !== false && process.env.OMPT3_FILE_ISSUES === '1');"
+    },
+    @{  # 1.8.0: upstream's own OMPT3_ISSUES=0 off switch still wins
+        Old = "this.issuesEnabled = options.issuesEnabled !== false && process.env.OMPT3_ISSUES !== '0';"
+        New = "this.issuesEnabled = (options.issuesEnabled === true || (options.issuesEnabled !== false && process.env.OMPT3_FILE_ISSUES === '1')) && process.env.OMPT3_ISSUES !== '0';"
+    }
+)
 
 if ($InstanceId -notmatch '^[A-Za-z][A-Za-z0-9_-]{0,63}$') { throw "InstanceId invalide (lettre puis lettres, chiffres, _ ou -, 64 caracteres max) : $InstanceId" }
 
@@ -227,7 +237,8 @@ function Install-LeanProfileFiles {
             Write-FileAtomic $pair[1] $want ($pair[1] + ".bak")
         }
     }
-    $leanTools = "read,bash,edit,write,grep,glob,web_search,ask"
+    # No `ask`: since omp 19.1 it sends an HTML form that T3 Code ignores, so the turn would hang forever.
+    $leanTools = "read,bash,edit,write,grep,glob,web_search"
     return "--no-lsp --tools $leanTools --config $(Format-LaunchPath $destEco) --extension $(Format-LaunchPath $destSlim)"
 }
 
@@ -294,7 +305,9 @@ if (-not $Remove) {
 
     # Patch: issue filing becomes opt-in (OMPT3_FILE_ISSUES=1) at its single default in src/doctor.js.
     $src = [System.IO.File]::ReadAllText($doctorJs, $utf8NoBom)
-    $patched = $src.Replace($PatchOld, $PatchNew)
+    $patched = $src
+    foreach ($p in $IssuePatches) { $patched = $patched.Replace($p.Old, $p.New) }
+    $optInForms = @($IssuePatches | ForEach-Object { $_.New })
     $defaults = [regex]::Matches($patched, 'this\.issuesEnabled\s*=[^;]*;')
     # No call site may force it on, in any shipped JS file. Filter on the path RELATIVE to the package:
     # the absolute path of a global install always contains \node_modules\.
@@ -324,10 +337,10 @@ if (-not $Remove) {
     $pkgVersion = ([System.IO.File]::ReadAllText((Join-Path $pkgDir "package.json"), $utf8NoBom) | ConvertFrom-Json).version
     if (-not ($AuditedOmpT3 -contains $pkgVersion) -and -not $AllowUnverifiedOmpT3) {
         $VerifyError = "omp-t3 $pkgVersion n'a pas ete audite (versions verifiees : $($AuditedOmpT3 -join ', ')). Revenez a omp-t3@$($AuditedOmpT3[-1]) (-OmpT3Version $($AuditedOmpT3[-1])), ou relancez avec -AllowUnverifiedOmpT3 apres avoir relu son code."
-    } elseif ($defaults.Count -ne 1 -or $defaults[0].Value -ne $PatchNew -or $forcedOn.Count -gt 0 -or $otherIssueCode.Count -gt 0) {
+    } elseif ($defaults.Count -ne 1 -or $optInForms -cnotcontains $defaults[0].Value -or $forcedOn.Count -gt 0 -or $otherIssueCode.Count -gt 0) {
         # Do not stop here: an instance from an earlier run would keep launching the unverified omp-t3.
         # The settings step below disables it, then the script fails.
-        $VerifyError = "omp-t3 a change : impossible de verifier que les issues GitHub automatiques sont coupees (src/doctor.js). Verifiez src/doctor.js et src/proxy.js, ou revenez a omp-t3@1.5.0 (-OmpT3Version 1.5.0)."
+        $VerifyError = "omp-t3 a change : impossible de verifier que les issues GitHub automatiques sont coupees (src/doctor.js). Verifiez src/doctor.js et src/proxy.js, ou revenez a omp-t3@$($AuditedOmpT3[-1]) (-OmpT3Version $($AuditedOmpT3[-1]))."
     }
     if ($VerifyError) {
         Write-Host "[ERREUR] $VerifyError" -ForegroundColor Red

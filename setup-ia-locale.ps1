@@ -169,7 +169,7 @@ if (-not $Remove) {
 
     $ompT3Bin = Join-Path $env:APPDATA "npm\node_modules\omp-t3\bin\omp-t3"
     if (-not (Test-Path -LiteralPath $ompT3Bin)) {
-        throw "omp-t3 est introuvable ($ompT3Bin). Lancez d'abord setup-oh-my-pi.ps1 ou installez omp-t3 (npm install -g omp-t3@1.5.0)."
+        throw "omp-t3 est introuvable ($ompT3Bin). Lancez d'abord setup-oh-my-pi.ps1 ou installez omp-t3 (npm install -g omp-t3@1.8.0)."
     }
 
     New-Item -ItemType Directory -Force -Path $agentDir | Out-Null
@@ -485,7 +485,8 @@ if ($Remove) {
     $leanDir = Join-Path $env:LOCALAPPDATA "t3code-enhanced\oh-my-pi"
     $ecoPath = Join-Path $leanDir "eco.yml"
     $slimPath = Join-Path $leanDir "slim-t3.ts"
-    $launchArgs = "--no-lsp --tools read,bash,edit,write,grep,glob,web_search,ask"
+    # No `ask`: since omp 19.1 it sends an HTML form that T3 Code ignores, so the turn would hang forever.
+    $launchArgs = "--no-lsp --tools read,bash,edit,write,grep,glob,web_search"
     if ((Test-Path -LiteralPath $ecoPath) -and (Test-Path -LiteralPath $slimPath)) {
         $launchArgs = "$launchArgs --config $(Format-LaunchPath $ecoPath) --extension $(Format-LaunchPath $slimPath)"
     }
