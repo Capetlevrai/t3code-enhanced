@@ -30,7 +30,7 @@
     Modeles a mettre en favoris, au format <fournisseur omp>/<id modele> (voir `omp models ls`).
 .PARAMETER OmpT3Version
     Version de omp-t3 a installer quand il est absent (defaut : 1.8.0, testee avec omp 19.1.1 et
-    T3 Code 0.1.17). Donnee explicitement, elle est installee meme si une autre version est presente :
+    T3 Code 0.1.18). Donnee explicitement, elle est installee meme si une autre version est presente :
     pour passer de 1.5.0 a 1.8.0, relancez avec -OmpT3Version 1.8.0.
 .PARAMETER Full
     Desactive le profil leger par defaut : retire nos launchArgs geres pour revenir a tous les outils

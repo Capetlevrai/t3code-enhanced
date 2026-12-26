@@ -58,6 +58,10 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .\improve-handoff.ps1
 # keeps files, terminal, free web search, handoff, delegation, schedules & HTML charts;
 # add -Full to keep every stock/MCP tool, or -Force if T3 Code is already open)
 powershell -NoProfile -ExecutionPolicy Bypass -File .\setup-oh-my-pi.ps1 -Favorites "<provider>/<model>"
+
+# Already installed with omp-t3 1.5.0? Upgrade to the audited 1.8.0
+# (also removes the `ask` tool, which hangs turns in T3 Code)
+powershell -NoProfile -ExecutionPolicy Bypass -File .\setup-oh-my-pi.ps1 -OmpT3Version 1.8.0 -Force
 ```
 
 ### `/recap` before switching provider
