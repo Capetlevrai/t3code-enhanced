@@ -499,6 +499,11 @@ Hermes Agent (Nous Research) needs no bridge: its ACP command accepts T3 Code's 
 
 *Settings → Providers → Add provider → Set up manually → Run a local command*: **Command** `hermes`, **Arguments** `acp`. Hermes must be installed on the machine that runs T3 Code; for a Hermes on a server, use the same SSH recipe as above with `hermes`, `acp` as the remote command. `hermes acp --check` answers `Hermes ACP check OK` when the ACP side is ready.
 
-Tested on 2026-12-27 with Hermes Agent 1.1.1 and T3 Code 0.1.18 on Ubuntu: the session opens, with T3 Code's MCP server declared and its tools loaded. The model answer itself was not tested there, because no model account was connected on that server: the thread then shows Hermes's own message (`Hermes is not connected to any AI provider yet`, or `Claude Code isn't signed in where Hermes runs it`), which is not a T3 Code failure.
+Tested on 2026-12-27 with Hermes Agent 1.1.1 and T3 Code 0.1.18 on Ubuntu, with the Claude subscription plugin below: new thread, follow-up in the same thread, thread resumed after a T3 Code restart. T3 Code's MCP server is accepted, so the agent sees T3 Code's tools.
 
-To run Hermes on a Claude subscription, Nous Research publishes the [Claude Subscription DirectSDK](https://github.com/NousResearch/hermes-official-plugins/tree/main/claude-subscription-directsdk) plugin (marked experimental): `hermes plugins install claude-subscription-directsdk`, then sign Claude Code in on the machine where Hermes runs (`claude auth login`).
+Two things to know:
+
+- **The model is picked in T3 Code**, among the ones Hermes advertises (for example `claude-subscription-directsdk-experimental:sonnet`). From the `t3` command line, `--model default` is refused: name one of the advertised models.
+- **`Hermes is not connected to any AI provider yet` or `Claude Code isn't signed in where Hermes runs it`** in the thread is Hermes's own message, not a T3 Code failure: connect a model account on the machine and under the account that run Hermes.
+
+To run Hermes on a Claude subscription, Nous Research publishes the [Claude Subscription DirectSDK](https://github.com/NousResearch/hermes-official-plugins/tree/main/claude-subscription-directsdk) plugin (marked experimental): `hermes plugins install claude-subscription-directsdk`, then sign Claude Code in on the machine where Hermes runs (`claude auth login`; `claude auth status` must show `"loggedIn": true`). An OpenClaw agent that already answers on the same account does not count: OpenClaw keeps its own token, which Claude Code and Hermes do not see.
