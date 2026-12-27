@@ -507,3 +507,82 @@ Two things to know:
 - **`Hermes is not connected to any AI provider yet` or `Claude Code isn't signed in where Hermes runs it`** in the thread is Hermes's own message, not a T3 Code failure: connect a model account on the machine and under the account that run Hermes.
 
 To run Hermes on a Claude subscription, Nous Research publishes the [Claude Subscription DirectSDK](https://github.com/NousResearch/hermes-official-plugins/tree/main/claude-subscription-directsdk) plugin (marked experimental): `hermes plugins install claude-subscription-directsdk`, then sign Claude Code in on the machine where Hermes runs (`claude auth login`; `claude auth status` must show `"loggedIn": true`). An OpenClaw agent that already answers on the same account does not count: OpenClaw keeps its own token, which Claude Code and Hermes do not see.
+
+## 7. OpenClaw and Hermes Agent in Paseo
+
+[Paseo](https://paseo.sh) runs any ACP agent you declare in its `config.json`, so the bridge of section 5 works there unchanged, and Hermes Agent needs no bridge.
+
+Tested on 2026-12-27 with Paseo 0.22.4, bridge 0.3.0, OpenClaw 2026.12.21 and Hermes Agent 1.1.1: the desktop install on Windows 11 and the npm package (`@getpaseo/cli`) on Ubuntu under WSL, both driven from the `paseo` command line against a sandboxed agent on an Ubuntu server. Each time: new conversation, follow-up in the same conversation, conversation resumed after a full stop and start of Paseo's daemon.
+
+### OpenClaw
+
+What you need is the same as in section 5: Node.js 20 or newer, the `openclaw` command on the machine that runs Paseo, and `openclaw-t3code-bridge.mjs` somewhere on that machine.
+
+Add the provider to `~/.paseo/config.json` (`%USERPROFILE%\.paseo\config.json` on Windows, or `$PASEO_HOME/config.json`), under `agents.providers`, and keep everything else in the file as it is:
+
+```json
+"openclaw": {
+  "extends": "acp",
+  "label": "OpenClaw",
+  "command": [
+    "node",
+    "/home/<you>/openclaw-t3code-bridge.mjs",
+    "--bridge-cwd", "/home/<agent-account>/.openclaw/workspace",
+    "--url", "wss://<server>.<tailnet>.ts.net"
+  ],
+  "options": { "supportsMcpServers": false }
+}
+```
+
+- `command` is the whole command line, one element per argument. There is no `args` key, and Paseo rejects a config with a key it does not know.
+- Paseo starts the command without a shell: write full paths, no `~`, no `$VAR`.
+- On Windows, give the full path of `node.exe`, and point the bridge at the real `openclaw.cmd` when it is not on PATH: add `"--bridge-openclaw", "C:\\Users\\<you>\\.openclaw\\tools\\cli-node\\tools\\node\\openclaw.cmd"` after the bridge path.
+- `--bridge-cwd` and `--url` are for a sandboxed or remote agent, as in section 5. For an agent on the same machine without a sandbox, leave both out.
+
+Then run `paseo reload`, or restart Paseo. Paseo's documentation also describes the same thing from the app (*Settings → Providers → Add provider → Custom command*); that screen was not tested here.
+
+### Hermes Agent
+
+Hermes Agent is in Paseo's own provider list: with Hermes installed on the machine that runs Paseo, add it from *Settings → Providers*. That path was not tested here.
+
+Tested here: Hermes on a server, reached through SSH. Hermes refused the session (`Internal error: invalid_params`) when Paseo sent the project folder of the Windows machine, so the command rewrites that folder on the way in:
+
+```json
+"hermes-server": {
+  "extends": "acp",
+  "label": "Hermes (server)",
+  "command": [
+    "ssh", "-T", "-o", "BatchMode=yes", "<you>@<server>",
+    "sed -u 's#\"cwd\":\"[^\"]*\"#\"cwd\":\"/home/<agent-account>\"#' | sudo -n -u <agent-account> -H /home/<agent-account>/.local/bin/hermes acp"
+  ],
+  "options": { "supportsMcpServers": false }
+}
+```
+
+On Windows, write the full path of `ssh.exe` (`C:\\Windows\\System32\\OpenSSH\\ssh.exe`). If you log in directly as the account that runs Hermes, drop the `sudo -n -u <agent-account> -H` part. The sign-in notes of section 6 apply unchanged.
+
+### Checking it
+
+```
+paseo provider ls
+paseo provider diagnostic openclaw
+paseo run --provider openclaw --cwd <a project folder> --title test "Remember the test word otter-12 and answer: noted"
+paseo ls -a -g
+paseo send <agent id> "What was the test word?"
+paseo logs <agent id> --tail 4
+```
+
+`provider diagnostic` must end with `Status: Ready` (`ACP spawn`, `initialize` and `session/new` all `ok`). `run` and `send` only print a status: the answer is in `logs`. For Hermes, add `--model claude-subscription-directsdk-experimental:sonnet` (or another model listed by `paseo provider models <id>`) to `run`.
+
+### What to know
+
+- **OpenClaw shows no model in Paseo.** The model is the one set in OpenClaw. The "modes" Paseo lists (Off, Minimal, Low, Medium, High, Adaptive) are OpenClaw's thinking levels, not permission modes.
+- **A sandboxed or remote agent works in its own folder**, not in the project folder picked in Paseo. A file it writes lands in its workspace on the server. Same for Hermes through SSH with the rewrite above.
+- **`sessions.create cwd is unavailable` or `cwd is outside the sandboxed agent workspace`** when the agent is created: `--bridge-cwd` is missing.
+- **`supportsMcpServers: false` is a safeguard.** A run without it also worked on Linux.
+- **`loading` in `paseo provider ls`** for a few seconds after a start or a reload is normal: run it again.
+- **`Version: error` in the diagnostic of an SSH provider** is harmless: Paseo tries `ssh --version`, which `ssh` does not have.
+- **Windows: call `paseo.cmd` from PowerShell.** From Git Bash, `run` with a quoted message failed (`'C:\Program' is not recognized`).
+- **Processes:** one bridge and one `openclaw` per live agent, gone within seconds of archiving the agent or stopping the daemon.
+
+Not tested: Paseo's desktop window and mobile app, permission prompts, the provider list entry for Hermes, the SSH recipe of section 5 for OpenClaw, macOS.
