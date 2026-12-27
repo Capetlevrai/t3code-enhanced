@@ -1,4 +1,4 @@
-# Providers: OpenCode v2, Oh My Pi, and Multiple Codex Accounts (Windows)
+# Providers: OpenCode v2, Oh My Pi, Multiple Codex Accounts, OpenClaw and Hermes (Windows, Linux, WSL)
 
 Field notes from setting these up on T3 Code 0.1.11 (Windows 11). Each item is a trap that cost time; the fix is listed with how to check it.
 
@@ -347,3 +347,158 @@ If you cannot or do not want to enable Windows Developer Mode, leave `shadowHome
 | *Codex shadow home filesystem operation 'symlink' failed* | Enable Windows Developer Mode (`Start-Process "ms-settings:developers"`), then toggle the instance off/on or restart T3 Code. |
 | *Cannot create Codex shadow home entry 'auth.json.lock'* | Delete `~\.codex_account2\auth.json.lock`, then toggle the instance off/on or restart T3 Code. |
 | *Codex app-server provider probe failed: workspace routing discovery unauthorized (401)* | Check `(Get-Acl "$env:USERPROFILE\.codex_account2\auth.json").Owner`: if `BUILTIN\Administrators`, rewrite `auth.json` under your user account (see Section 4, Trap #3), then click **Refresh**. |
+
+## 5. OpenClaw in T3 Code (unofficial bridge)
+
+T3 Code can talk to any ACP agent through *Run a local command*, and OpenClaw ships an ACP command (`openclaw acp`). They still do not work together: T3 Code adds its own MCP server (`t3-code`) to every session, and `openclaw acp` refuses any session that declares one:
+
+```
+ACP bridge mode does not support per-session MCP servers.
+```
+
+In T3 Code this shows as `Failed to open acpRegistry provider session`. Neither project plans a fix (T3 Code issue 35320 was closed as not planned).
+
+[`openclaw/openclaw-t3code-bridge.mjs`](../openclaw/openclaw-t3code-bridge.mjs) sits between the two. It starts `openclaw acp`, relays everything untouched, and only empties `mcpServers` when a session opens. One file, no dependency, Node.js 20 or newer.
+
+It also handles the second refusal. A sandboxed agent only accepts its own workspace as working folder, and a remote agent cannot use a folder of your machine. When the agent refuses the project folder, the bridge asks again in `~/.openclaw/workspace` (or `OPENCLAW_WORKSPACE`), if that folder exists on the machine where the bridge runs. For a remote agent, give its workspace with `--cwd` instead.
+
+Tested on 2026-12-27 with OpenClaw 2026.12.21 and T3 Code 0.1.16 (Windows) and 0.1.18 (Linux), against a sandboxed agent on an Ubuntu server.
+
+### What you need
+
+- T3 Code, and Node.js 20 or newer on the machine that runs T3 Code.
+- The `openclaw` command on that same machine, even when the agent itself runs elsewhere: the bridge drives `openclaw acp`, which connects to the agent. OpenClaw 2026.12.21 needs Node `>=24.16 <25` or `>=26.1`; its installer can bring a private Node (see the trap below).
+- No OpenClaw on your machine? Use the [SSH recipe](#no-openclaw-on-this-machine-go-through-ssh) instead.
+
+### Quick setup
+
+Agent on the same machine as T3 Code (a server, or Linux / WSL where both run):
+
+```sh
+node openclaw/setup.mjs
+```
+
+Agent on another machine (the usual case: T3 Code on your computer, the agent on a server reached over your private network):
+
+```powershell
+powershell -NoProfile -ExecutionPolicy Bypass -File .\setup-openclaw.ps1 --url wss://<server>.<tailnet>.ts.net --cwd /home/<agent-account>/.openclaw/workspace
+```
+
+`setup-openclaw.ps1` only starts `node openclaw/setup.mjs` with the same arguments; on Linux and WSL call the `.mjs` directly. The script:
+
+1. copies the bridge to `~/.t3code-enhanced/` (a stable path, outside this clone);
+2. checks that the bridge finds a working `openclaw` (`--bridge-check`);
+3. writes the provider in T3 Code's `settings.json`. The first run keeps a backup, `settings.json.bak-openclaw`, which later runs never overwrite. T3 Code open: exit code 2 and `settings.json` left untouched, unless `--force`. T3 Code reloads the file by itself.
+
+It only ever touches its own provider: an `--id` that belongs to another provider is refused, for the setup and for `--remove`.
+
+Then open a new thread and pick **OpenClaw**.
+
+| Option | Use |
+|---|---|
+| `--url <wss://...>` | Address of an agent that runs on another machine |
+| `--cwd <folder>` | The agent's workspace **on the agent's machine**. Needed with `--url` |
+| `--token-file <path>` | File holding the agent's access token, when it asks for one |
+| `--openclaw <path>` | Path of the `openclaw` command when it is not found by itself |
+| `--log <file>` | Makes the bridge keep a log of what it changes |
+| `--name`, `--id` | Display name and instance id (default `OpenClaw`, `openclaw`); use them to add a second agent |
+| `--force`, `--dry-run`, `--remove` | Write while T3 Code is open, show without writing, remove the provider and the bridge (kept if another instance uses it) |
+| `-- <arguments>` | Everything after `--` goes to `openclaw acp` as is, for example `-- --session agent:main:main`. PowerShell swallows a bare `--` given to a `.ps1`: write `'--'` in quotes, or call `node openclaw\setup.mjs` directly |
+
+### By hand
+
+*Settings → Providers → Add provider → Set up manually → Run a local command*, then:
+
+- **Name**: `OpenClaw`
+- **Command**: `node`
+- **Arguments**, one per row: the full path of `openclaw-t3code-bridge.mjs`, then the options you need (`--bridge-cwd`, `/home/<agent-account>/.openclaw/workspace`, `--url`, `wss://<server>.<tailnet>.ts.net`).
+
+Everything that does not start with `--bridge-` is passed to `openclaw acp` untouched (`--url`, `--token-file`, `--session agent:main:main` to always land in the same conversation).
+
+### No OpenClaw on this machine: go through SSH
+
+The bridge can run on the agent's server and T3 Code can reach it through `ssh`. Nothing to install on your computer, and no `--bridge-cwd` to set: on the server the bridge knows the agent's workspace. Copy `openclaw-t3code-bridge.mjs` to the server, then add a provider by hand:
+
+- **Command**: `ssh`
+- **Arguments**, one per row: `-o`, `BatchMode=yes`, `<agent-account>@<server>`, `node`, `/home/<agent-account>/openclaw-t3code-bridge.mjs`
+
+`BatchMode=yes` makes SSH fail instead of waiting for a password T3 Code cannot type. If the agent runs under a dedicated account you only reach through `sudo`, the arguments become: `-o`, `BatchMode=yes`, `<you>@<server>`, `sudo`, `-n`, `-u`, `<agent-account>`, `-H`, `node`, `/home/<agent-account>/openclaw-t3code-bridge.mjs`. If `node` is not on that account's non-interactive PATH, give its full path (the OpenClaw installer puts one in `~/.openclaw/tools/node/bin/node`).
+
+### T3 Code on Windows, OpenClaw in WSL
+
+Install OpenClaw in WSL, copy the bridge there, and let T3 Code start it through `wsl.exe`:
+
+- **Command**: `wsl.exe`
+- **Arguments**, one per row: `-e`, `node`, `/home/<you>/openclaw-t3code-bridge.mjs`, then the same options as above.
+
+With `wsl.exe -e` there is no login shell: the bridge still finds `~/.openclaw/bin/openclaw`. For an agent that runs inside WSL without a sandbox, the bridge turns the Windows project path into its `/mnt/<drive>/...` equivalent.
+
+### First connection to a remote agent
+
+A new machine has to be approved once by the agent. Until then the thread fails with `device pairing required (requestId: ...)`, which the bridge passes on to T3 Code. On the agent's machine:
+
+```sh
+openclaw devices list
+openclaw devices approve <requestId>
+```
+
+Windows, WSL and each server count as separate devices. Behind Tailscale Serve with OpenClaw's default settings, no token was needed: the tailnet identity plus this approval were enough.
+
+### Traps and fixes
+
+- **`sessions.create cwd must be absolute`, `requires an absolute cwd`, or `cwd is outside the sandboxed agent workspace`**: the agent cannot use your project folder. Add `--cwd` (setup) or `--bridge-cwd` (by hand) with the agent's workspace on the agent's machine. The bridge adds this tip to the error.
+- **`npm install -g openclaw` fails with "requires Node >=24.16.0"**: your Node is too old for OpenClaw, even though it is fine for the bridge. Without touching your Node, the official installer can add a private one, PATH unchanged, then install OpenClaw with it:
+  ```powershell
+  & ([scriptblock]::Create((iwr -useb https://openclaw.ai/install.ps1))) -NodeOnly -NodePrefix "$HOME\.openclaw\tools\cli-node\tools\node"
+  & "$HOME\.openclaw\tools\cli-node\tools\node\npm.cmd" install -g openclaw --allow-scripts=openclaw
+  ```
+  Then pass `--openclaw "$HOME\.openclaw\tools\cli-node\tools\node\openclaw.cmd"` to the setup. On Linux and WSL, `curl -fsSL https://openclaw.ai/install-cli.sh | bash` installs OpenClaw and its own Node under `~/.openclaw` without root.
+- **`openclaw` not found**: the bridge looks on the PATH, then in `~/.openclaw/bin` and `%APPDATA%\npm`. Otherwise give the path with `--openclaw` / `--bridge-openclaw`. The first request then gets a readable error instead of a silent failure.
+- **`--cwd` refused in Git Bash on Windows**: Git Bash rewrites arguments that look like Unix paths, so `/home/...` arrives as `C:/Program Files/Git/home/...`. The setup sees it and stops. Run it from PowerShell, or prefix the command with `MSYS_NO_PATHCONV=1`.
+- **T3 Code does not use the Node you expected**: the setup writes the full path of the Node that ran it as the provider command, because T3 Code does not always see the same PATH as your shell (nvm, fnm, an app started from the desktop). Run the setup again after moving or removing that Node.
+- **Messages are in French**: the bridge and the setup print their errors, tips and help in French. Error codes and option names are what matters to a script.
+- **Something else fails**: run with `--log <file>` (setup) or `--bridge-log <file>` and read the file (token values are hidden in it). `node openclaw-t3code-bridge.mjs --bridge-check` tells whether the bridge finds a working `openclaw`.
+- **Sandboxed agent on rootless Docker cannot read or write its workspace** (memory writes fail with "permission denied on /workspace"): unrelated to the bridge, but easy to meet on the same setup. OpenClaw starts the sandbox container as the owner of the workspace (for example `1001:1001`); under rootless Docker that id maps to a sub-uid that cannot open the folder. Set `agents.defaults.sandbox.docker.user` to `"0:0"` (root inside a rootless container is your unprivileged account on the host), stop the Gateway, run `openclaw sandbox recreate --all --force`, start it again.
+
+### Limits
+
+- **No T3 Code tools in the thread.** The bridge removes T3 Code's MCP server, so the agent cannot use it. It keeps all its own tools.
+- **The model is the one set in OpenClaw**, not one picked in T3 Code.
+- **Sandboxed or remote agent: it works in its own workspace**, not in your project folder.
+- Unofficial: it works around a refusal OpenClaw chose, and an update on either side can break it or make it useless.
+
+### Checking it
+
+```sh
+node --test openclaw/tests/bridge.test.mjs   # 45 tests, no OpenClaw and no network needed
+node --test openclaw/tests/setup.test.mjs    # 29 tests, temporary folders only
+```
+
+Both suites pass on Windows 11 (Node 24.14), WSL Ubuntu 24.04 (Node 24.22) and Ubuntu 26.04 (Node 24.24); a few tests are specific to Windows or to Linux and are skipped on the other. They use `openclaw/tests/fake-openclaw.mjs`, which refuses what the real command refuses. For a live check against your agent, `openclaw/test-acp.mjs` behaves like T3 Code (MCP server included) and sends two messages in one session:
+
+```sh
+node openclaw/test-acp.mjs openclaw acp                             # refused: the problem
+node openclaw/test-acp.mjs node openclaw/openclaw-t3code-bridge.mjs # the agent answers
+```
+
+Live results on 2026-12-27, all with the same sandboxed agent:
+
+| Where T3 Code runs | How the bridge reaches the agent | Result |
+|---|---|---|
+| Ubuntu server, T3 Code 0.1.18 | local `openclaw acp` | new thread, follow-up in the same thread, thread resumed after a T3 Code restart, web search |
+| Windows 11, T3 Code 0.1.16 | Windows `openclaw.cmd`, agent over `wss://` | new thread, follow-up in the same thread, thread resumed after the provider was set up again |
+| Windows 11, T3 Code 0.1.16 | `wsl.exe`, OpenClaw in WSL, agent over `wss://` | new thread, follow-up in the same thread |
+| WSL Ubuntu 24.04, T3 Code 0.1.18 server | OpenClaw in WSL, agent over `wss://` | new thread, follow-up in the same thread, thread resumed after a server restart |
+| Windows 11 and WSL, no T3 Code | `test-acp.mjs`, including through `ssh` | two messages, context kept |
+
+Not tested: macOS, and an agent whose Gateway asks for a token.
+
+## 6. Hermes Agent in T3 Code
+
+Hermes Agent (Nous Research) needs no bridge: its ACP command accepts T3 Code's MCP server.
+
+*Settings → Providers → Add provider → Set up manually → Run a local command*: **Command** `hermes`, **Arguments** `acp`. Hermes must be installed on the machine that runs T3 Code; for a Hermes on a server, use the same SSH recipe as above with `hermes`, `acp` as the remote command. `hermes acp --check` answers `Hermes ACP check OK` when the ACP side is ready.
+
+Tested on 2026-12-27 with Hermes Agent 1.1.1 and T3 Code 0.1.18 on Ubuntu: the session opens, with T3 Code's MCP server declared and its tools loaded. The model answer itself was not tested there, because no model account was connected on that server: the thread then shows Hermes's own message (`Hermes is not connected to any AI provider yet`, or `Claude Code isn't signed in where Hermes runs it`), which is not a T3 Code failure.
+
+To run Hermes on a Claude subscription, Nous Research publishes the [Claude Subscription DirectSDK](https://github.com/NousResearch/hermes-official-plugins/tree/main/claude-subscription-directsdk) plugin (marked experimental): `hermes plugins install claude-subscription-directsdk`, then sign Claude Code in on the machine where Hermes runs (`claude auth login`).
