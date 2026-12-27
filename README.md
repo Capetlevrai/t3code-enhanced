@@ -47,7 +47,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .\install-claude-code-menu.p
 
 ## Providers
 
-[`docs/PROVIDERS.md`](docs/PROVIDERS.md) covers moving OpenCode to v2, what a provider switch (handoff) really passes to the next model, adding **Oh My Pi** through the [omp-t3](https://github.com/hashangit/omp-t3) shim, connecting an [**OpenClaw** agent](docs/PROVIDERS.md#5-openclaw-in-t3-code-unofficial-bridge) through an unofficial bridge, adding [**Hermes Agent**](docs/PROVIDERS.md#6-hermes-agent-in-t3-code) (no bridge needed), and running [**multiple ChatGPT / Codex accounts on Windows**](docs/PROVIDERS.md#4-multiple-chatgpt--codex-accounts-windows) via a shadow home (including Windows Developer Mode, `auth.json.lock`, and `BUILTIN\Administrators` ownership traps):
+[`docs/PROVIDERS.md`](docs/PROVIDERS.md) covers moving OpenCode to v2, what a provider switch (handoff) really passes to the next model, adding **Oh My Pi** through the [omp-t3](https://github.com/hashangit/omp-t3) shim, connecting an [**OpenClaw** agent](docs/PROVIDERS.md#5-openclaw-in-t3-code-unofficial-bridge) through an unofficial bridge, adding [**Hermes Agent**](docs/PROVIDERS.md#6-hermes-agent-in-t3-code) (no bridge needed), using both from [**Paseo**](docs/PROVIDERS.md#7-openclaw-and-hermes-agent-in-paseo), and running [**multiple ChatGPT / Codex accounts on Windows**](docs/PROVIDERS.md#4-multiple-chatgpt--codex-accounts-windows) via a shadow home (including Windows Developer Mode, `auth.json.lock`, and `BUILTIN\Administrators` ownership traps):
 
 ```powershell
 # Pass 4x more history when switching provider mid-thread, teach every agent to re-read
@@ -127,4 +127,4 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .\setup-openclaw.ps1 --remov
 - [`setup-openclaw.ps1`](setup-openclaw.ps1): OpenClaw provider via the unofficial bridge (Windows launcher for `openclaw/setup.mjs`, `--remove`)
 - [`openclaw/`](openclaw/): The bridge (`openclaw-t3code-bridge.mjs`), its installer for Windows, Linux and WSL (`setup.mjs`), a live check against a real agent (`test-acp.mjs`) and the automated tests (`tests/`)
 - [`improve-handoff.ps1`](improve-handoff.ps1) — Max handoff excerpt (`T3CODE_CONTEXT_HANDOFF_TOKEN_CAP=64000`), re-read rule in each agent's global instructions, `/recap` command (`-Undo`)
-- [`docs/PROVIDERS.md`](docs/PROVIDERS.md) — OpenCode v2, handoff, Oh My Pi (lean profile internals, traps and fixes), multiple ChatGPT / Codex accounts on Windows (shadow home setup & traps), OpenClaw (unofficial bridge: setup, SSH and WSL recipes, traps, limits) and Hermes Agent
+- [`docs/PROVIDERS.md`](docs/PROVIDERS.md) — OpenCode v2, handoff, Oh My Pi (lean profile internals, traps and fixes), multiple ChatGPT / Codex accounts on Windows (shadow home setup & traps), OpenClaw (unofficial bridge: setup, SSH and WSL recipes, traps, limits), Hermes Agent, and both in Paseo
